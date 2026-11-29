@@ -1,4 +1,4 @@
-﻿using Cms.Domain.Entities.Cases;
+using Cms.Domain.Entities.Cases;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -19,9 +19,13 @@ public class CrisisConfiguration : IEntityTypeConfiguration<Crisis>
             .HasConversion<string>().IsRequired().HasMaxLength(30);
         builder.Property(c => c.StartedAt).HasColumnName("started_at").IsRequired();
         builder.Property(c => c.EndedAt).HasColumnName("ended_at");
+        builder.Property(c => c.AssignedOrganisationId).HasColumnName("assigned_organisation_id");
         builder.Property(c => c.CreatedAt).HasColumnName("created_at").IsRequired();
         builder.Property(c => c.UpdatedAt).HasColumnName("updated_at");
 
+        builder.HasOne(c => c.AssignedOrganisation).WithMany().HasForeignKey(c => c.AssignedOrganisationId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(c => c.Status).HasDatabaseName("IX_crises_status");
     }
 }
+
+

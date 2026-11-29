@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
 import { useCallback, useEffect, useState } from "react";
-import { Skeleton, Toast } from "@/components/ui";
+import { Skeleton } from "@/components/ui";
+import { useToast } from "@/components/ToastProvider";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
 import { Icon } from "@/components/safeway/Icon";
 import { useT } from "@/lib/i18n";
 import { EmptyPanel } from "@/components/safeway/EmptyPanel";
@@ -13,11 +15,12 @@ import {
   getInbox,
   markAllRead,
   markRead,
+  type NotificationChannel,
   type NotificationDto,
-  type NotificationInboxDto
+  type NotificationInboxDto,
+  type NotificationStatus
 } from "@/lib/notifications";
 
-type Notice = { message: string; tone: "error" | "success" } | null;
 type Filter = "all" | "unread";
 
 const filters: [Filter, string][] = [
@@ -25,46 +28,79 @@ const filters: [Filter, string][] = [
   ["unread", "notifications.unread"]
 ];
 
+const channelLabels: Record<NotificationChannel, string> = {
+  InApp: "notifications.channelInApp",
+  Email: "notifications.channelEmail"
+};
+
+const statusLabels: Record<NotificationStatus, string> = {
+  Pending: "notifications.statusPending",
+  Sent: "notifications.statusSent",
+  Failed: "notifications.statusFailed"
+};
+
 export default function NotificationsPage() {
   const t = useT();
+  const toast = useToast();
   const [inbox, setInbox] = useState<NotificationInboxDto | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
-  const [notice, setNotice] = useState<Notice>(null);
 
-  const load = useCallback(async () => {
+  const loadInbox = useCallback(async () => {
     setLoading(true);
 
     try {
       const result = await getInbox({ limit: 100 });
       setInbox(result);
+      setLoadFailed(false);
       window.dispatchEvent(new Event("cms:notifications-changed"));
     } catch (error) {
-      setNotice({ message: localizedErrorMessage(error, t), tone: "error" });
+      setLoadFailed(true);
+      throw error;
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadInbox().catch((error) => {
+      toast.error(localizedErrorMessage(error, t));
+    });
+  }, [loadInbox, t, toast]);
 
   const items = inbox?.items ?? [];
-  const unreadCount = inbox?.unreadCount ?? 0;
+  const unreadCount = inbox?.unreadCount ?? "—";
   const visibleItems =
     filter === "unread" ? items.filter((notification) => !notification.isRead) : items;
+
+  function notificationMeta(notification: NotificationDto): string {
+    const parts = [
+      t("notifications.aboutUpdate"),
+      t("notifications.updateTime", {
+        date: formatDate(notification.sentAt ?? notification.createdAt)
+      }),
+      t("notifications.updateType", { type: t(channelLabels[notification.channel]) }),
+      t("notifications.deliveryStatus", { status: t(statusLabels[notification.status]) }),
+      notification.requestId
+        ? t("notifications.relatedRequest", { id: notification.requestId })
+        : "",
+      notification.isRead ? t("notifications.read") : t("notifications.unread")
+    ];
+
+    return parts.filter(Boolean).join(" · ");
+  }
 
   async function handleMarkRead(notification: NotificationDto) {
     setBusyId(notification.id);
 
     try {
       await markRead(notification.id);
-      await load();
+      await loadInbox();
     } catch (error) {
-      setNotice({ message: localizedErrorMessage(error, t), tone: "error" });
+      toast.error(localizedErrorMessage(error, t));
     } finally {
       setBusyId(null);
     }
@@ -75,16 +111,14 @@ export default function NotificationsPage() {
 
     try {
       const result = await markAllRead();
-      setNotice({
-        message:
-          result.updated === 0
-            ? t("notifications.alreadyRead")
-            : t("notifications.markedRead", { count: String(result.updated) }),
-        tone: "success"
-      });
-      await load();
+      toast.success(
+        result.updated === 0
+          ? t("notifications.alreadyRead")
+          : t("notifications.markedRead", { count: String(result.updated) })
+      );
+      await loadInbox();
     } catch (error) {
-      setNotice({ message: localizedErrorMessage(error, t), tone: "error" });
+      toast.error(localizedErrorMessage(error, t));
     } finally {
       setMarkingAll(false);
     }
@@ -98,26 +132,23 @@ export default function NotificationsPage() {
           <h1>{t("notifications.title")}</h1>
           <span>{t("notifications.intro")}</span>
         </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <div className="page-header-actions">
+          <RefreshButton onRefresh={loadInbox} label={t("common.refresh")} />
           <button
             className="btn btn-outline"
             type="button"
             onClick={handleMarkAllRead}
             disabled={markingAll || unreadCount === 0}
+            aria-busy={markingAll}
           >
-            <Icon name="check" /> {markingAll ? t("notifications.marking") : t("notifications.markAllRead")}
+            <Icon name="check" />
+            {markingAll ? t("notifications.marking") : t("notifications.markAllRead")}
           </button>
           <Link className="btn btn-primary" href="/report">
             <Icon name="alert" /> {t("notifications.reportCrisis")}
           </Link>
         </div>
       </div>
-
-      <Toast
-        message={notice?.message ?? null}
-        tone={notice?.tone ?? "error"}
-        onDismiss={() => setNotice(null)}
-      />
 
       <div className="report-summary">
         {filters.map(([value, label]) => (
@@ -126,6 +157,7 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setFilter(value)}
             key={value}
+            aria-pressed={filter === value}
           >
             <i>
               <Icon name={value === "unread" ? "bell" : "file"} />
@@ -138,40 +170,46 @@ export default function NotificationsPage() {
         ))}
       </div>
 
-      <section className="reports-detail-list">
+      <section className="reports-detail-list" aria-label={t("notifications.title")}>
         {loading ? (
           <div style={{ padding: 24 }}>
             <Skeleton rows={4} />
           </div>
+        ) : loadFailed ? (
+          <div className="kpi-error-panel" role="alert">
+            <p className="error">{t("notifications.loadFailed")}</p>
+            <RefreshButton onRefresh={loadInbox} label={t("common.retry")} disabled={loading} />
+          </div>
         ) : visibleItems.length === 0 ? (
-          <EmptyPanel title={filter === "unread" ? t("notifications.allCaughtUp") : t("notifications.noNotifications")}>
+          <EmptyPanel
+            title={filter === "unread" ? t("notifications.allCaughtUp") : t("notifications.noNotifications")}
+          >
             {filter === "unread"
               ? t("notifications.allReadCopy")
               : t("notifications.noNotificationsCopy")}
           </EmptyPanel>
         ) : (
           visibleItems.map((notification) => (
-            <article className="notice" key={notification.id}>
-              <i style={notification.isRead ? { background: "#b6c6d2" } : undefined} />
-              <span style={{ flex: 1 }}>
+            <article className={`notice${notification.isRead ? " notice--read" : ""}`} key={notification.id}>
+              <i aria-hidden="true" />
+              <div className="notice__content">
                 <b>{notification.subject ?? notification.templateKey}</b>
-                <p>{notification.body ?? "No further details were included."}</p>
-                <small style={{ color: "var(--muted)", fontSize: 9, marginTop: 4 }}>
-                  {formatDate(notification.createdAt)}
-                  {notification.isRead ? " · Read" : " · Unread"}
-                </small>
-              </span>
-              {!notification.isRead ? (
-                <button
-                  className="btn btn-outline"
-                  type="button"
-                  onClick={() => handleMarkRead(notification)}
-                  disabled={busyId === notification.id}
-                  style={{ alignSelf: "center", whiteSpace: "nowrap" }}
-                >
-                  {busyId === notification.id ? "Saving…" : "Mark read"}
-                </button>
-              ) : null}
+                <p>{notification.body ?? t("notifications.noDetails")}</p>
+                <small className="notice__meta">{notificationMeta(notification)}</small>
+                {!notification.isRead ? (
+                  <button
+                    className="btn btn-outline notice__action"
+                    type="button"
+                    onClick={() => handleMarkRead(notification)}
+                    disabled={busyId === notification.id}
+                    aria-busy={busyId === notification.id}
+                  >
+                    {busyId === notification.id
+                      ? t("notifications.savingRead")
+                      : t("notifications.markRead")}
+                  </button>
+                ) : null}
+              </div>
             </article>
           ))
         )}

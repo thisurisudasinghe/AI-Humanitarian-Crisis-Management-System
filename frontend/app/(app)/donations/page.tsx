@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
 import { Button, Input, Select, Skeleton, Toast } from "@/components/ui";
 import { AuthGuard } from "@/components/AuthGuard";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
 import { api, apiJson } from "@/lib/api";
 import { formatDate } from "@/lib/admin";
 import {
@@ -12,6 +13,7 @@ import {
   DonationTypes,
   DonorTypes,
   formatMoney,
+  formatProgressPercent,
   type CampaignDto,
   type CampaignStatus,
   type DonationDto,
@@ -119,7 +121,8 @@ export default function DonationsPage() {
     void loadAll()
       .catch((caught: unknown) => {
         if (!cancelled) {
-          setNotice({ message: localizedErrorMessage(caught, t), tone: "error" });
+          const message = localizedErrorMessage(caught, t);
+          setNotice({ message, tone: "error" });
         }
       })
       .finally(() => {
@@ -131,7 +134,7 @@ export default function DonationsPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadAll]);
+  }, [loadAll, t]);
 
   const activeCampaigns = useMemo(
     () => campaigns.filter((campaign) => campaign.status === "Active"),
@@ -285,9 +288,11 @@ export default function DonationsPage() {
               {t("donations.subtitle")}
             </p>
           </div>
-          <Button onClick={() => void loadAll()} disabled={loading || busy}>
-            {t("donations.refresh")}
-          </Button>
+          <RefreshButton
+            onRefresh={loadAll}
+            label={t("donations.refresh")}
+            disabled={loading || busy}
+          />
         </header>
 
         {!allowed ? null : (
@@ -317,23 +322,23 @@ export default function DonationsPage() {
                   <div className="card">
                     <div className="metric__label">{t("donations.title")}</div>
                     <div className="metric__value">
-                      {report?.totalDonationCount ?? 0}
+                      {report?.totalDonationCount ?? t("common.notAvailable")}
                     </div>
                   </div>
                   <div className="card">
                     <div className="metric__label">{t("donations.donors")}</div>
-                    <div className="metric__value">{report?.totalDonorCount ?? 0}</div>
+                    <div className="metric__value">{report?.totalDonorCount ?? t("common.notAvailable")}</div>
                   </div>
                   <div className="card">
                     <div className="metric__label">{t("donations.flaggedDonations")}</div>
                     <div className="metric__value">
-                      {report?.suspiciousDonationCount ?? 0}
+                      {report?.suspiciousDonationCount ?? t("common.notAvailable")}
                     </div>
                   </div>
                   <div className="card">
                     <div className="metric__label">{t("donations.flaggedAllocations")}</div>
                     <div className="metric__value">
-                      {report?.suspiciousAllocationCount ?? 0}
+                      {report?.suspiciousAllocationCount ?? t("common.notAvailable")}
                     </div>
                   </div>
                 </>
@@ -415,9 +420,11 @@ export default function DonationsPage() {
                 </div>
               ) : null}
 
-              <p className="metric__label">
-                {t("donations.generatedAt", { date: formatDate(report?.generatedAt) })}
-              </p>
+              {report ? (
+                <p className="metric__label">
+                  {t("donations.generatedAt", { date: formatDate(report.generatedAt) })}
+                </p>
+              ) : null}
             </section>
 
             <section className="card">
@@ -494,7 +501,7 @@ export default function DonationsPage() {
               )}
 
               {canManage ? (
-                <div className="filters">
+                <div className="filters donation-actions">
                   <Select
                     label={t("donations.donor")}
                     id="donation-donor"
@@ -588,7 +595,7 @@ export default function DonationsPage() {
             <section className="card">
               <h2>{t("donations.allocateTitle")}</h2>
               {canManage ? (
-                <div className="filters">
+                <div className="filters donation-actions">
                   <Select
                     label={t("donations.donation")}
                     id="allocation-donation"
@@ -689,7 +696,7 @@ export default function DonationsPage() {
               )}
 
               {canManage ? (
-                <div className="filters">
+                <div className="filters donation-actions">
                   <Input
                     label={t("donations.name")}
                     value={donorName}
@@ -745,29 +752,36 @@ export default function DonationsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {campaigns.map((campaign) => (
-                        <tr key={campaign.id}>
-                          <td>{campaign.name}</td>
-                          <td>{campaign.status}</td>
-                          <td>{formatMoney(campaign.goalAmount, campaign.currency)}</td>
-                          <td>{formatMoney(campaign.raisedAmount, campaign.currency)}</td>
-                          <td>{formatMoney(campaign.spentAmount, campaign.currency)}</td>
-                          <td>{campaign.progressPercent}%</td>
-                          {canManage ? (
+                      {campaigns.map((campaign) => {
+                        const progress = formatProgressPercent(campaign.progressPercent);
+                        return (
+                          <tr key={campaign.id}>
+                            <td>{campaign.name}</td>
+                            <td>{campaign.status}</td>
+                            <td>{formatMoney(campaign.goalAmount, campaign.currency)}</td>
+                            <td>{formatMoney(campaign.raisedAmount, campaign.currency)}</td>
+                            <td>{formatMoney(campaign.spentAmount, campaign.currency)}</td>
                             <td>
-                              {campaign.status === "Draft" ? (
-                                <Button
-                                  variant="secondary"
-                                  onClick={() => onActivateCampaign(campaign)}
-                                  disabled={busy}
-                                >
-                                  {t("donations.activate")}
-                                </Button>
-                              ) : null}
+                              {progress === null
+                                ? t("common.notAvailable")
+                                : `${progress}%`}
                             </td>
-                          ) : null}
-                        </tr>
-                      ))}
+                            {canManage ? (
+                              <td>
+                                {campaign.status === "Draft" ? (
+                                  <Button
+                                    variant="secondary"
+                                    onClick={() => onActivateCampaign(campaign)}
+                                    disabled={busy}
+                                  >
+                                    {t("donations.activate")}
+                                  </Button>
+                                ) : null}
+                              </td>
+                            ) : null}
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -775,7 +789,7 @@ export default function DonationsPage() {
 
               {canManage ? (
                 <>
-                  <div className="filters">
+                  <div className="filters donation-actions">
                     <Input
                       label={t("donations.campaignName")}
                       value={campaignName}
@@ -807,7 +821,7 @@ export default function DonationsPage() {
                   </div>
 
                   <h3>{t("donations.expenseTitle")}</h3>
-                  <div className="filters">
+                  <div className="filters donation-actions">
                     <Select
                       label={t("donations.campaign")}
                       id="expense-campaign"

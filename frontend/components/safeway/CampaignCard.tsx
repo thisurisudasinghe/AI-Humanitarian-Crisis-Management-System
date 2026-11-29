@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { campaignIcon, formatDonationDate } from "@/lib/donor";
-import { formatMoney, type CampaignDto } from "@/lib/donations";
+import { formatMoney, formatProgressPercent, type CampaignDto } from "@/lib/donations";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "./Icon";
 
@@ -19,8 +19,8 @@ export function CampaignCard({
   onSupport?: (campaign: CampaignDto) => void;
 }) {
   const { t, locale } = useI18n();
-  const progress = Math.max(0, Math.min(100, Math.round(Number(campaign.progressPercent) || 0)));
-  const goalReached = progress >= 100;
+  const progress = formatProgressPercent(campaign.progressPercent);
+  const goalReached = progress === 100;
 
   return (
     <article className={`donor-campaign-card${compact ? " donor-campaign-card--compact" : ""}`}>
@@ -37,18 +37,29 @@ export function CampaignCard({
 
       <div className="donor-campaign-card__progress">
         <div className="donor-campaign-card__progress-top">
-          <span>{goalReached ? t("donorX.needs.complete") : t("donorX.needs.percent", { percent: progress })}</span>
+          <span>
+            {progress === null
+              ? t("donorX.needs.noTarget")
+              : goalReached
+                ? t("donorX.needs.complete")
+                : t("donorX.needs.percent", { percent: progress })}
+          </span>
           <span>{formatMoney(campaign.raisedAmount, campaign.currency)}</span>
         </div>
         <div
           className="donor-progress"
           role="progressbar"
-          aria-valuenow={progress}
+          aria-valuenow={progress ?? undefined}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label={t("donorX.needs.percent", { percent: progress })}
+          aria-valuetext={progress === null ? t("donorX.needs.noTarget") : undefined}
+          aria-label={
+            progress === null
+              ? t("donorX.needs.noTarget")
+              : t("donorX.needs.percent", { percent: progress })
+          }
         >
-          <span style={{ width: `${progress}%` }} />
+          <span style={{ width: `${progress ?? 0}%` }} />
         </div>
       </div>
 

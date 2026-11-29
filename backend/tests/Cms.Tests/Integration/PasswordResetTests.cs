@@ -83,9 +83,12 @@ public sealed class PasswordResetTests : IClassFixture<CmsWebApplicationFactory>
     {
         await _factory.EnsureSeededAsync();
         const string email = "reset.flow@tests.local";
-        await RegisterTestUserAsync(email);
+await RegisterTestUserAsync(email);
 
-        using var client = _factory.CreateClient();
+// Verify the test account before testing password-reset login.
+await _factory.VerifyTestUserEmailAsync(email);
+
+using var client = _factory.CreateClient();
         var forgot = await client.PostAsJsonAsync("/api/v1/auth/forgot-password", new { email });
         Assert.Equal(HttpStatusCode.OK, forgot.StatusCode);
 

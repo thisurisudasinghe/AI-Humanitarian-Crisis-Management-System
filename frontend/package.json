@@ -8,6 +8,7 @@
                     "start":  "next start",
                     "typecheck":  "tsc --noEmit",
                     "test:i18n":  "node scripts/check-i18n.mjs",
+                    "test:map":  "tsc -p tsconfig.test.json && node --test .test-dist/tests/mapping.test.js",
                     "test":  "node scripts/check-i18n.mjs"
                 },
     "dependencies":  {

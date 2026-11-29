@@ -80,6 +80,53 @@ public class OperationsMatcherTests
     }
 
     [Fact]
+    public async Task ResourceMatcher_ExcludesIncompatibleResourceCategories()
+    {
+        var h = OpsHarness.Create();
+
+        h.Db.ResourceTypes.AddRange(
+            OpsSeed.FoodType(),
+            new ResourceType
+            {
+                Id = OpsIds.MedicineType,
+                Name = "Medical supplies",
+                Unit = "kits"
+            });
+
+        h.Db.Inventories.AddRange(
+            OpsSeed.Inventory(10),
+            OpsSeed.Inventory(
+                100,
+                id: OpsIds.InventoryB,
+                typeId: OpsIds.MedicineType));
+
+        await h.Db.SaveChangesAsync();
+
+        SetupSummary(h, OpsSeed.Summary(
+            OpsIds.Request,
+            Urgency.High,
+            category: Category.Food,
+            description: "10 food packs"));
+
+        var matcher = new ResourceMatcher(
+            h.Db,
+            h.Geo.Object,
+            h.RequestReader.Object,
+            h.User.Object);
+
+        var results = await matcher.RankAsync(
+            OpsIds.Request,
+            CancellationToken.None);
+
+        Assert.Single(results);
+        Assert.Equal(OpsIds.Inventory, results[0].TargetId);
+        Assert.DoesNotContain(results,
+            candidate => candidate.TargetId == OpsIds.InventoryB);
+
+        Assert.Empty(await h.Db.Allocations.ToListAsync());
+    }
+
+    [Fact]
     public async Task ShelterMatcher_ExcludesFullAndUnapprovedShelters_AndIsDeterministic()
     {
         var h = OpsHarness.Create();
@@ -199,3 +246,4 @@ public class OperationsMatcherTests
         EndsAt = now.AddMinutes(30)
     };
 }
+

@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api";
+import { ApiError } from "../api";
 import type { Vars } from "./core";
 
 type Translator = (key: string, vars?: Vars) => string;
@@ -46,7 +46,10 @@ export function localizedErrorMessage(error: unknown, t: Translator): string {
 
     if (isValidation && fieldErrors.length > 0) return fieldErrors.join(" ");
 
-    const key = CODE_KEYS[error.code] ?? STATUS_KEYS[error.status];
+    const key =
+      (error.code !== "REQUEST_FAILED" ? CODE_KEYS[error.code] : undefined) ??
+      STATUS_KEYS[error.status] ??
+      CODE_KEYS[error.code];
     return key ? t(key) : t("apiErrors.server");
   }
 

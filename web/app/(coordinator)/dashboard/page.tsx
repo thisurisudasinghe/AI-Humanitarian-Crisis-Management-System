@@ -60,6 +60,7 @@ export default function CoordinatorDashboardPage() {
   return (
     <div>
       <h1>Coordinator dashboard</h1>
+      <p><Link href="/dashboard/forecast">View demand forecast</Link></p>
       <p><Link href="/coordinator/requests">Open request queue</Link> · <Link href="/crises">Manage crises</Link></p>
       {loading ? <LoadingState /> : null}
       {error ? <ErrorState message={error} /> : null}

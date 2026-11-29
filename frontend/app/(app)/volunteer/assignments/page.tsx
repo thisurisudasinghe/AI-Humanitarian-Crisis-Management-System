@@ -70,13 +70,16 @@ export default function VolunteerAssignmentsPage() {
       descriptionKey="volunteerX.assignment.description"
       action={
         <button
-          className="btn btn-outline"
+          className="btn btn-outline refresh-button"
           type="button"
           onClick={() => setRefreshToken((value) => value + 1)}
           disabled={loading}
           aria-busy={loading}
         >
-          <Icon name="clock" size={16} /> {t("volunteerX.shared.refresh")}
+          <span className={`refresh-button__spin ${loading ? "is-spinning" : ""}`}>
+            <Icon name="refresh" size={16} />
+          </span>
+          {loading ? t("common.refreshing") : t("volunteerX.shared.refresh")}
         </button>
       }
     >
@@ -85,7 +88,7 @@ export default function VolunteerAssignmentsPage() {
         <div className="volunteer-error-bar" role="alert">
           <Icon name="info" size={17} />
           <span>{error}</span>
-          <button className="btn btn-primary" type="button" onClick={() => setRefreshToken((value) => value + 1)}>
+          <button className="btn btn-primary" type="button" onClick={() => setRefreshToken((value) => value + 1)} disabled={loading} aria-busy={loading}>
             {t("volunteerX.shared.retry")}
           </button>
         </div>

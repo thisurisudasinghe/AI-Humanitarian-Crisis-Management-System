@@ -1,4 +1,8 @@
-using System.Text;
+﻿using System.Text;
+using Cms.Infrastructure.Data;
+using Cms.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Cms.Domain.Constants;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -76,6 +80,37 @@ public static class JwtAuthenticationExtensions
                     NameClaimType = "sub",
                     RoleClaimType = "role"
                 };
+
+                options.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = async context =>
+                    {
+                        var subject = context.Principal?.FindFirst("sub")?.Value;
+
+                        if (!Guid.TryParse(subject, out var userId))
+                        {
+                            context.Fail("Invalid user identity.");
+                            return;
+                        }
+
+                        var db = context.HttpContext.RequestServices
+                            .GetRequiredService<CmsDbContext>();
+
+                        var user = await db.Users
+                            .AsNoTracking()
+                            .Where(u => u.Id == userId)
+                            .Select(u => new { u.IsEmailVerified, u.Status })
+                            .SingleOrDefaultAsync(
+                                context.HttpContext.RequestAborted);
+
+                        if (user is null ||
+                            !user.IsEmailVerified ||
+                            user.Status != UserStatus.Active)
+                        {
+                            context.Fail("Account is not verified or active.");
+                        }
+                    }
+                };
             });
 
         services.AddAuthorization(options =>
@@ -141,3 +176,4 @@ public static class JwtAuthenticationExtensions
         return services;
     }
 }
+

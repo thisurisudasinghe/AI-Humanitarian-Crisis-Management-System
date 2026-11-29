@@ -9,15 +9,17 @@ import {
   useState,
   type ReactNode
 } from "react";
+import { useToast } from "@/components/ToastProvider";
 import { useAuth } from "@/lib/auth";
 import { initials } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { localizedErrorMessage } from "@/lib/i18n/errors";
 import { getInbox } from "@/lib/notifications";
 import {
   RoleNames,
   StaffRoles,
   hasAnyRole,
-  homePathForRoles,
+  isPublicPortalUser,
   isStaff
 } from "@/lib/roles";
 import { Brand } from "./Brand";
@@ -282,10 +284,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { user, logout } = useAuth();
   const t = useT();
+  const toast = useToast();
   const [mobileNav, setMobileNav] = useState(false);
+  const [logoutBusy, setLogoutBusy] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [openGroups, setOpenGroups] = useState<string[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState<number | null>(null);
   const mobileTriggerRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -293,7 +297,13 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const roles = user?.roles ?? [];
   const rolesKey = roles.join("|");
   const staffMode = isStaff(roles);
-  const homeHref = homePathForRoles(roles);
+  const portalMode = isPublicPortalUser(roles);
+  // The Home affordance always leads to the public SAFEWAY home page. Role
+  // landing pages remain available through the portals link and post-login flow.
+  const homeHref = "/";
+  const portalLink = portalMode
+    ? { href: "/dashboard", labelKey: "dashboard.myPortals", icon: "grid" }
+    : null;
   const displayName = user?.fullName ?? t("common.loading");
   const roleKeys: string[] = [
     RoleNames.EmergencyCoordinator,
@@ -320,7 +330,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       const inbox = await getInbox({ limit: 1 });
       setUnreadCount(inbox.unreadCount);
     } catch {
-      setUnreadCount(0);
+      setUnreadCount(null);
     }
   }, []);
 
@@ -366,6 +376,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    document.body.classList.add("nav-open");
     closeButtonRef.current?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -398,19 +409,20 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
+      document.body.classList.remove("nav-open");
       mobileTriggerRef.current?.focus();
     };
   }, [mobileNav, staffMode]);
 
   const bellLabel =
-    unreadCount > 0
+    unreadCount !== null && unreadCount > 0
       ? `${t("dashboard.notifications")} (${unreadCount})`
       : t("dashboard.notifications");
 
   const bell = (
     <span className="notification-bell">
       <Icon name="bell" size={18} />
-      {unreadCount > 0 ? (
+      {unreadCount !== null && unreadCount > 0 ? (
         <span className="notification-badge" aria-hidden="true">
           {unreadCount > 9 ? "9+" : unreadCount}
         </span>
@@ -446,8 +458,18 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   }
 
   async function onLogout() {
-    await logout();
-    router.replace("/login");
+    if (logoutBusy) return;
+    setLogoutBusy(true);
+    try {
+      await logout();
+    } catch (error) {
+      // Local tokens are cleared by the auth provider even when the server
+      // logout call fails; surface the real failure rather than hiding it.
+      toast.error(localizedErrorMessage(error, t));
+    } finally {
+      router.replace("/login");
+      setLogoutBusy(false);
+    }
   }
 
   const sidebar = (
@@ -459,13 +481,14 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       aria-label={t("dashboard.mainNav")}
     >
       <div className="sidebar-brand">
-        <Brand light href={homeHref} />
+        <Brand light href={homeHref} className="sidebar-brand__brand" />
         <button
           ref={closeButtonRef}
           type="button"
           className="sidebar-mobile-close"
           onClick={closeMobileNav}
           aria-label={t("common.closeNavigation")}
+          title={t("common.closeNavigation")}
         >
           <Icon name="close" size={18} />
         </button>
@@ -474,6 +497,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           className="sidebar-collapse"
           onClick={toggleCollapsed}
           aria-label={t(collapsed ? "opsX.nav.expandSidebar" : "opsX.nav.collapseSidebar")}
+          title={t(collapsed ? "opsX.nav.expandSidebar" : "opsX.nav.collapseSidebar")}
           aria-expanded={!collapsed}
         >
           <Icon name="chevron" size={16} />
@@ -512,6 +536,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                 type="button"
                 className="sidebar-group__trigger"
                 onClick={() => toggleGroup(group.id)}
+                aria-label={t(group.labelKey)}
+                title={t(group.labelKey)}
                 aria-expanded={expanded}
                 aria-controls={`sidebar-group-${group.id}`}
               >
@@ -561,59 +587,74 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     </aside>
   );
 
+  const topbar = (
+    <header className="app-topbar">
+      <div className="app-topbar__inner">
+        {staffMode ? (
+          <button
+            ref={mobileTriggerRef}
+            type="button"
+            className="app-topbar__menu"
+            onClick={() => setMobileNav(true)}
+            aria-label={t("common.openNavigation")}
+            aria-expanded={mobileNav}
+          >
+            <Icon name="menu" size={20} />
+          </button>
+        ) : null}
+
+        {!staffMode ? <Brand href={homeHref} className="app-topbar__brand" showTagline /> : null}
+
+        <nav className="app-topbar__nav" aria-label={t("dashboard.accountNav")}>
+          <Link href={homeHref} className="app-topbar__link" aria-label={t("dashboard.home")}>
+            <Icon name="home" size={17} />
+            <span>{t("dashboard.home")}</span>
+          </Link>
+          {portalLink ? (
+            <Link
+              href={portalLink.href}
+              className="app-topbar__link"
+              aria-label={t(portalLink.labelKey)}
+              onClick={closeMobileNav}
+            >
+              <Icon name={portalLink.icon} size={17} />
+              <span>{t(portalLink.labelKey)}</span>
+            </Link>
+          ) : null}
+          <Link href="/account" className="app-topbar__link" aria-label={t("dashboard.profile")}>
+            <Icon name="user" size={17} />
+            <span>{t("dashboard.profile")}</span>
+          </Link>
+          <Link
+            href="/notifications"
+            className="app-topbar__link"
+            aria-label={bellLabel}
+            onClick={() => void loadUnreadCount()}
+          >
+            {bell}
+            <span>{t("dashboard.notifications")}</span>
+          </Link>
+          <button
+            type="button"
+            className="app-topbar__link app-topbar__link--logout"
+            onClick={() => void onLogout()}
+            aria-label={t(logoutBusy ? "common.loggingOut" : "common.logout")}
+            aria-busy={logoutBusy}
+            disabled={logoutBusy}
+          >
+            <Icon name="logout" size={17} />
+            <span>{t(logoutBusy ? "common.loggingOut" : "common.logout")}</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+  );
+
   return (
     <div className={`dashboard-shell ${staffMode ? "ops" : "public"}`}>
       <a className="skip-link" href="#main-content">
         {t("common.skipToMain")}
       </a>
-
-      <header className="app-topbar">
-        <div className="app-topbar__inner">
-          {staffMode ? (
-            <button
-              ref={mobileTriggerRef}
-              type="button"
-              className="app-topbar__menu"
-              onClick={() => setMobileNav(true)}
-              aria-label={t("common.openNavigation")}
-              aria-expanded={mobileNav}
-            >
-              <Icon name="menu" size={20} />
-            </button>
-          ) : null}
-
-          <Brand href={homeHref} className="app-topbar__brand" />
-
-          <nav className="app-topbar__nav" aria-label={t("dashboard.accountNav")}>
-            <Link href={homeHref} className="app-topbar__link" aria-label={t("dashboard.home")}>
-              <Icon name="home" size={17} />
-              <span>{t("dashboard.home")}</span>
-            </Link>
-            <Link href="/account" className="app-topbar__link" aria-label={t("dashboard.profile")}>
-              <Icon name="user" size={17} />
-              <span>{t("dashboard.profile")}</span>
-            </Link>
-            <Link
-              href="/notifications"
-              className="app-topbar__link"
-              aria-label={bellLabel}
-              onClick={() => void loadUnreadCount()}
-            >
-              {bell}
-              <span>{t("dashboard.notifications")}</span>
-            </Link>
-            <button
-              type="button"
-              className="app-topbar__link"
-              onClick={() => void onLogout()}
-              aria-label={t("common.logout")}
-            >
-              <Icon name="logout" size={17} />
-              <span>{t("common.logout")}</span>
-            </button>
-          </nav>
-        </div>
-      </header>
 
       {staffMode ? (
         <>
@@ -627,9 +668,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           ) : null}
           {sidebar}
         </>
-      ) : null}
+      ) : topbar}
 
       <div className={`dashboard-main-wrap ${staffMode ? "dashboard-main-wrap--ops" : ""}`}>
+        {staffMode ? topbar : null}
         <main
           className={`dashboard-main ${staffMode ? "" : "dashboard-main--public"}`}
           id="main-content"

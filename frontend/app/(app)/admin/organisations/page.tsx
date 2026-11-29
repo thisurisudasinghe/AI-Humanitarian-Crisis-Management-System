@@ -15,6 +15,7 @@ import {
   type Column
 } from "@/components/ui";
 import { AuthGuard } from "@/components/AuthGuard";
+import { Icon } from "@/components/safeway/Icon";
 import { api, apiJson } from "@/lib/api";
 import {
   OrganisationTypes,
@@ -212,7 +213,7 @@ export default function OrganisationsPage() {
       render: (organisation) => (
         <div>
           <div>{organisation.contactEmail ?? "—"}</div>
-          <div className="metric__label">{organisation.contactPhone ?? ""}</div>
+          <div className="metric__label">{organisation.contactPhone ?? "—"}</div>
         </div>
       )
     },
@@ -224,21 +225,33 @@ export default function OrganisationsPage() {
     {
       key: "actions",
       header: t("admin.organisations.colActions"),
-      render: (organisation) => (
-        <div className="actions">
-          <Button variant="secondary" onClick={() => openEdit(organisation)}>
-            {t("admin.organisations.edit")}
-          </Button>
-          <Button
-            variant="secondary"
-            onClick={() => setStatusTarget(organisation)}
-          >
-            {organisation.isActive
-              ? t("admin.organisations.deactivate")
-              : t("admin.organisations.activate")}
-          </Button>
-        </div>
-      )
+      render: (organisation) => {
+        const statusLabel = organisation.isActive
+          ? t("admin.organisations.deactivate")
+          : t("admin.organisations.activate");
+        return (
+          <div className="row-actions">
+            <Button
+              variant="secondary"
+              className="row-action row-action--role"
+              onClick={() => openEdit(organisation)}
+              aria-label={t("admin.organisations.edit")}
+              title={t("admin.organisations.edit")}
+            >
+              <Icon name="building" size={15} />
+            </Button>
+            <Button
+              variant="secondary"
+              className={`row-action ${organisation.isActive ? "row-action--deactivate" : "row-action--activate"}`}
+              onClick={() => setStatusTarget(organisation)}
+              aria-label={statusLabel}
+              title={statusLabel}
+            >
+              <Icon name={organisation.isActive ? "close" : "check"} size={15} />
+            </Button>
+          </div>
+        );
+      }
     }
   ];
 
@@ -288,7 +301,7 @@ export default function OrganisationsPage() {
               rows={result?.items ?? []}
               page={result?.page ?? page}
               pageSize={result?.pageSize ?? 20}
-              totalCount={result?.totalCount ?? 0}
+              totalCount={result ? result.totalCount : null}
               onPageChange={setPage}
               emptyMessage={t("admin.organisations.empty")}
             />
@@ -375,6 +388,7 @@ export default function OrganisationsPage() {
           confirmLabel={statusTarget.isActive
             ? t("admin.organisations.deactivate")
             : t("admin.organisations.activate")}
+          busy={saving}
           onConfirm={() => void toggleStatus(statusTarget)}
           onCancel={() => setStatusTarget(null)}
         />

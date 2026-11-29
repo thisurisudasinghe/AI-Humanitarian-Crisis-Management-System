@@ -15,6 +15,42 @@
     padding: 48px 24px 72px;
 }
 
+/* Compact workflow heroes keep the first useful action close to the fold. */
+.public-shell .pw-alerts .page-hero,
+.public-shell .pw-support .page-hero,
+.public-shell .citizen-assistance .page-hero,
+.public-shell .public-info--contact .page-hero,
+.public-shell .pw-emergency .page-hero,
+.public-shell .pw-guest-report .page-hero {
+    min-height: 0;
+    padding: 44px 24px 36px;
+}
+
+.public-shell .pw-alerts .page-hero h1,
+.public-shell .pw-support .page-hero h1,
+.public-shell .citizen-assistance .page-hero h1,
+.public-shell .public-info--contact .page-hero h1,
+.public-shell .pw-emergency .page-hero h1,
+.public-shell .pw-guest-report .page-hero h1 {
+    margin: 14px 0 12px;
+    font-size: clamp(34px, 4vw, 52px);
+}
+
+.public-shell .pw-alerts .page-hero p,
+.public-shell .pw-support .page-hero p,
+.public-shell .citizen-assistance .page-hero p,
+.public-shell .public-info--contact .page-hero p,
+.public-shell .pw-emergency .page-hero p,
+.public-shell .pw-guest-report .page-hero p {
+    font-size: 15px;
+}
+
+.public-shell .pw-support .page-body {
+    gap: 20px;
+    padding-top: 32px;
+    padding-bottom: 56px;
+}
+
 .public-shell .pw-section {
     min-width: 0;
 }
@@ -179,6 +215,20 @@
     margin-top: 18px;
 }
 
+.public-shell .pw-support .pw-grid {
+    grid-auto-rows: 1fr;
+}
+
+.public-shell .pw-support .pw-grid > .pw-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.public-shell .pw-support .pw-grid > .pw-card .pw-card__links {
+    margin-top: auto;
+}
+
 .public-shell .pw-card__links--row {
     flex-direction: row;
     flex-wrap: wrap;
@@ -203,6 +253,7 @@
 
 .public-shell .pw-contact-card__number {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     margin-top: 16px;
@@ -224,6 +275,8 @@
     font-size: 12px;
     font-weight: 700;
     color: var(--blue);
+    text-align: right;
+    white-space: nowrap;
 }
 
 .public-shell .pw-contact-card__fallbacks {
@@ -250,6 +303,31 @@
 .public-shell .pw-contact-card__fallbacks small {
     color: var(--muted);
     line-height: 1.5;
+}
+
+.public-shell .pw-emergency .pw-contact-card__fallbacks summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--blue);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.public-shell .pw-emergency .pw-contact-card__fallbacks summary::marker {
+    color: var(--blue);
+}
+
+.public-shell .pw-emergency .pw-contact-card__fallback-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.public-shell .pw-emergency .pw-emergency__sources-note {
+    margin: 18px 0 0;
 }
 
 .public-shell .pw-contact-card__sources {
@@ -659,7 +737,7 @@
 .public-shell .pw-dialog-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 120;
+    z-index: var(--safeway-z-dialog);
     display: grid;
     place-items: center;
     padding: 20px;
@@ -703,7 +781,7 @@
 
 /* ---------- Navigation density and focus ---------- */
 
-@media (min-width: 1101px) and (max-width: 1380px) {
+@media (min-width: 1101px) and (max-width: 1500px) {
     .public-shell .public-nav__links {
         gap: 13px;
     }
@@ -724,6 +802,14 @@
 }
 
 @media (max-width: 620px) {
+    .public-shell .pw-emergency .page-hero,
+    .public-shell .pw-guest-report .page-hero {
+        padding: 36px 18px 30px;
+    }
+    .public-shell .pw-emergency .page-hero h1,
+    .public-shell .pw-guest-report .page-hero h1 {
+        font-size: 34px;
+    }
     .public-shell .pw-page .page-body {
         gap: 20px;
         padding: 32px 16px 56px;
@@ -741,9 +827,6 @@
     .public-shell .pw-token-field {
         flex-direction: column;
     }
-    .public-shell .pw-contact-card__call {
-        margin-left: 0;
-    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -751,4 +834,609 @@
     .public-shell .pw-card__links a:not(.btn) {
         transition: none;
     }
+}
+
+/* ---------- Emergency-first layout ---------- */
+
+.public-shell .pw-emergency .pw-compact-heading,
+.public-shell .pw-guest-report .pw-compact-heading {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 30px 24px 18px;
+    color: var(--midnight);
+    text-align: center;
+}
+
+.public-shell .pw-emergency .pw-compact-heading .eyebrow,
+.public-shell .pw-guest-report .pw-compact-heading .eyebrow {
+    justify-content: center;
+    color: var(--blue);
+    font: 700 11px/1.4 "Manrope", sans-serif;
+    letter-spacing: 0.14em;
+}
+
+.public-shell .pw-emergency .pw-compact-heading h1,
+.public-shell .pw-guest-report .pw-compact-heading h1 {
+    max-width: 760px;
+    margin: 10px auto 8px;
+    color: var(--midnight);
+    font-size: clamp(28px, 3vw, 40px);
+    line-height: 1.15;
+}
+
+.public-shell .pw-emergency .pw-compact-heading p,
+.public-shell .pw-guest-report .pw-compact-heading p {
+    max-width: 760px;
+    margin: 0 auto;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.public-shell .pw-emergency .page-body {
+    gap: 22px;
+    padding-top: 24px;
+}
+
+.public-shell .pw-emergency .pw-section:first-child .pw-section__head {
+    margin-bottom: 12px;
+}
+
+.public-shell .pw-emergency .pw-section:first-child .pw-section__head h2 {
+    font-size: 22px;
+}
+
+.public-shell .pw-emergency .pw-contact-card {
+    display: flex;
+    flex-direction: column;
+    min-height: 260px;
+    border-left-width: 4px;
+}
+
+.public-shell .pw-emergency .pw-contact-card__number {
+    margin-top: auto;
+    border-color: var(--coral-soft);
+    background: var(--safeway-red-soft);
+    border-radius: 12px;
+    padding: 14px 16px;
+}
+
+.public-shell .pw-emergency .pw-contact-card__number strong {
+    color: var(--safeway-red-text);
+    font-size: 30px;
+}
+
+.public-shell .pw-emergency .pw-contact-card__call {
+    color: var(--safeway-red-text);
+    font-weight: 800;
+}
+
+/* ---------- Compact guest reporting ---------- */
+
+.public-shell .pw-guest-report .page-body {
+    gap: 16px;
+    max-width: 900px;
+    padding-top: 24px;
+}
+
+.public-shell .pw-guest-report .pw-callout {
+    gap: 12px;
+    padding: 14px 16px;
+}
+
+.public-shell .pw-guest-report .pw-callout__icon {
+    width: 34px;
+    height: 34px;
+}
+
+.public-shell .pw-guest-report .pw-callout b {
+    font-size: 14px;
+}
+
+.public-shell .pw-guest-report .pw-callout p {
+    margin-top: 4px;
+    font-size: 13px;
+}
+
+.public-shell .pw-guest-report .pw-form,
+.public-shell .pw-guest-report .pw-confirmation {
+    align-self: center;
+    width: 100%;
+    max-width: 720px;
+    padding: 24px;
+}
+
+.public-shell .pw-guest-report .pw-fieldset {
+    margin-top: 14px;
+}
+
+.public-shell .pw-guest-report .pw-incident-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+    gap: 8px;
+}
+
+.public-shell .pw-guest-report .pw-incident {
+    gap: 6px;
+    padding: 10px 6px;
+}
+
+.public-shell .pw-guest-report .pw-incident__icon {
+    width: 32px;
+    height: 32px;
+}
+
+.public-shell .pw-guest-report .pw-field {
+    margin-top: 12px;
+}
+
+.public-shell .pw-guest-report .pw-map-panel {
+    margin-top: 12px;
+}
+
+.public-shell .pw-guest-report .pw-submit {
+    margin-top: 16px;
+}
+
+.public-shell .pw-guest-report .pw-form > h2 {
+    margin: 0 0 6px;
+    font-size: 22px;
+    line-height: 1.25;
+}
+
+/* ---------- Shared public informational hero ---------- */
+
+.public-shell .public-info--about .page-hero,
+.public-shell .public-info--services .page-hero,
+.public-shell .public-info--how .page-hero,
+.public-shell .public-live-map .page-hero,
+.public-shell .pw-support .page-hero,
+.public-shell .public-info--contact .page-hero,
+.public-shell .citizen-assistance .page-hero,
+.public-shell .pw-alerts .page-hero {
+    min-height: 420px;
+    padding: 104px 24px 56px;
+}
+
+.public-shell .public-info--about .page-hero h1,
+.public-shell .public-info--services .page-hero h1,
+.public-shell .public-info--how .page-hero h1,
+.public-shell .public-live-map .page-hero h1,
+.public-shell .pw-support .page-hero h1,
+.public-shell .public-info--contact .page-hero h1,
+.public-shell .citizen-assistance .page-hero h1,
+.public-shell .pw-alerts .page-hero h1 {
+    margin: 18px 0 16px;
+    font-size: clamp(40px, 5vw, 60px);
+    line-height: 1.1;
+}
+
+.public-shell .public-info--about .page-hero p,
+.public-shell .public-info--services .page-hero p,
+.public-shell .public-info--how .page-hero p,
+.public-shell .public-live-map .page-hero p,
+.public-shell .pw-support .page-hero p,
+.public-shell .public-info--contact .page-hero p,
+.public-shell .citizen-assistance .page-hero p,
+.public-shell .pw-alerts .page-hero p {
+    font-size: 16px;
+    line-height: 1.75;
+}
+
+@media (max-width: 900px) {
+    .public-shell .public-info--about .page-hero,
+    .public-shell .public-info--services .page-hero,
+    .public-shell .public-info--how .page-hero,
+    .public-shell .public-live-map .page-hero,
+    .public-shell .pw-support .page-hero,
+    .public-shell .public-info--contact .page-hero,
+    .public-shell .citizen-assistance .page-hero,
+    .public-shell .pw-alerts .page-hero {
+        min-height: 360px;
+        padding: 96px 24px 48px;
+    }
+
+    .public-shell .public-info--about .page-hero h1,
+    .public-shell .public-info--services .page-hero h1,
+    .public-shell .public-info--how .page-hero h1,
+    .public-shell .public-live-map .page-hero h1,
+    .public-shell .pw-support .page-hero h1,
+    .public-shell .public-info--contact .page-hero h1,
+    .public-shell .citizen-assistance .page-hero h1,
+    .public-shell .pw-alerts .page-hero h1 {
+        font-size: clamp(36px, 4.4vw, 50px);
+    }
+}
+
+@media (max-width: 620px) {
+    .public-shell .pw-emergency .pw-compact-heading,
+    .public-shell .pw-guest-report .pw-compact-heading {
+        padding: 24px 18px 16px;
+    }
+
+    .public-shell .pw-emergency .pw-compact-heading h1,
+    .public-shell .pw-guest-report .pw-compact-heading h1 {
+        font-size: 30px;
+    }
+
+    .public-shell .pw-emergency .page-body,
+    .public-shell .pw-guest-report .page-body {
+        padding-top: 20px;
+    }
+
+    .public-shell .pw-guest-report .pw-form,
+    .public-shell .pw-guest-report .pw-confirmation {
+        padding: 20px 18px;
+    }
+
+    .public-shell .pw-guest-report .pw-form > h2 {
+        font-size: 20px;
+    }
+
+    .public-shell .public-info--about .page-hero,
+    .public-shell .public-info--services .page-hero,
+    .public-shell .public-info--how .page-hero,
+    .public-shell .public-live-map .page-hero,
+    .public-shell .pw-support .page-hero,
+    .public-shell .public-info--contact .page-hero,
+    .public-shell .citizen-assistance .page-hero,
+    .public-shell .pw-alerts .page-hero {
+        min-height: 320px;
+        padding: 92px 20px 40px;
+    }
+
+    .public-shell .public-info--about .page-hero h1,
+    .public-shell .public-info--services .page-hero h1,
+    .public-shell .public-info--how .page-hero h1,
+    .public-shell .public-live-map .page-hero h1,
+    .public-shell .pw-support .page-hero h1,
+    .public-shell .public-info--contact .page-hero h1,
+    .public-shell .citizen-assistance .page-hero h1,
+    .public-shell .pw-alerts .page-hero h1 {
+        font-size: 34px;
+    }
+
+    .public-shell .public-info--about .page-hero p,
+    .public-shell .public-info--services .page-hero p,
+    .public-shell .public-info--how .page-hero p,
+    .public-shell .public-live-map .page-hero p,
+    .public-shell .pw-support .page-hero p,
+    .public-shell .public-info--contact .page-hero p,
+    .public-shell .citizen-assistance .page-hero p,
+    .public-shell .pw-alerts .page-hero p {
+        font-size: 14px;
+    }
+}
+
+.public-shell .public-info--contact .page-body {
+    padding-top: 48px;
+    padding-bottom: 64px;
+}
+
+.public-shell .public-info--contact .contact-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 24px;
+}
+
+.public-shell .public-info--contact .contact-section-head {
+    max-width: 680px;
+    margin: 0 auto;
+    text-align: center;
+}
+
+.public-shell .public-info--contact .contact-section-head h2 {
+    margin: 0;
+    color: var(--midnight);
+    font-size: clamp(24px, 2.6vw, 32px);
+}
+
+.public-shell .public-info--contact .contact-section-head p {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.7;
+}
+
+.public-shell .public-info--contact .contact-options {
+    display: grid;
+    gap: 16px;
+    width: 100%;
+}
+
+.public-shell .public-info--contact .contact-options article {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    min-width: 0;
+    padding: 28px 22px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--white);
+    box-shadow: 0 8px 24px rgba(23, 54, 79, 0.05);
+    text-align: center;
+}
+
+.public-shell .public-info--contact .contact-options article > i {
+    width: 56px;
+    height: 56px;
+    flex: 0 0 56px;
+    display: grid;
+    place-items: center;
+    border-radius: 14px;
+    background: var(--pale);
+    color: var(--deep);
+}
+
+.public-shell .public-info--contact .contact-options h3 {
+    margin: 0;
+    color: var(--midnight);
+    font-size: 18px;
+}
+
+.public-shell .public-info--contact .contact-value-link {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+/* ===== Final UI/UX refinement: shared public presentation ===== */
+
+/* Calm, consistent internal back navigation with a safe fallback. */
+.public-shell .public-back-link {
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 12px;
+    color: #c7ddea;
+    font: 700 12px/1.4 "DM Sans", sans-serif;
+    text-decoration: none;
+}
+
+.public-shell .public-back-link:hover,
+.public-shell .public-back-link:focus-visible {
+    color: var(--white);
+    text-decoration: underline;
+}
+
+.public-shell .pw-compact-heading .public-back-link {
+    color: var(--blue);
+}
+
+.public-shell .pw-compact-heading .public-back-link:hover,
+.public-shell .pw-compact-heading .public-back-link:focus-visible {
+    color: var(--deep);
+}
+
+/* Shared navy hero: square grid only, no large decorative circles. */
+.public-shell .page-hero-lines {
+    display: none;
+}
+
+.public-shell .page-hero {
+    min-height: 420px;
+    padding: 82px 24px 64px;
+    background: linear-gradient(160deg, var(--deep), var(--midnight) 78%);
+}
+
+.public-shell .page-hero > .eyebrow,
+.public-shell .page-hero > h1,
+.public-shell .page-hero > p {
+    animation: safeway-enter 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.public-shell .page-hero > .eyebrow {
+    animation-delay: 0.04s;
+}
+
+.public-shell .page-hero > h1 {
+    animation-delay: 0.12s;
+}
+
+.public-shell .page-hero > p {
+    animation-delay: 0.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .public-shell .page-hero > .eyebrow,
+    .public-shell .page-hero > h1,
+    .public-shell .page-hero > p {
+        animation: none !important;
+    }
+}
+
+@media (max-width: 900px) {
+    .public-shell .page-hero {
+        min-height: 360px;
+        padding: 72px 22px 48px;
+    }
+}
+
+@media (max-width: 620px) {
+    .public-shell .page-hero {
+        min-height: 320px;
+        padding: 64px 18px 40px;
+    }
+
+    .public-shell .page-hero p {
+        font-size: 14px;
+        line-height: 1.7;
+    }
+}
+
+/* Home crisis action stays white with navy text and icons in every state. */
+.public-shell a.public-hero__cta,
+.public-shell a.public-hero__cta:hover,
+.public-shell a.public-hero__cta:focus-visible {
+    background: var(--white);
+    border-color: var(--white);
+    color: var(--midnight);
+}
+
+.public-shell a.public-hero__cta:hover,
+.public-shell a.public-hero__cta:focus-visible {
+    background: var(--pale);
+    border-color: var(--blue-2);
+}
+
+/* How It Works principle action uses the medium-navy primary treatment. */
+.public-shell .public-info--how .process-cta .btn,
+.public-shell .public-info--how .process-cta .btn:hover,
+.public-shell .public-info--how .process-cta .btn:focus-visible {
+    background: var(--deep);
+    border-color: var(--deep);
+    color: var(--white);
+}
+
+.public-shell .public-info--how .process-cta .btn:hover,
+.public-shell .public-info--how .process-cta .btn:focus-visible {
+    background: var(--midnight);
+    border-color: var(--midnight);
+}
+
+/* Get Support: centred guidance and equal cards, with the final pair centred. */
+.public-shell .pw-support .pw-section__head {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+
+.public-shell .pw-support .pw-section__head p {
+    flex: none;
+    max-width: 690px;
+    margin: 8px auto 0;
+}
+
+@media (min-width: 901px) {
+    .public-shell .pw-support .pw-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .public-shell .pw-support .pw-grid > .pw-card {
+        grid-column: span 2;
+    }
+
+    .public-shell .pw-support .pw-grid > .pw-card:nth-last-child(2) {
+        grid-column: 2 / span 2;
+    }
+
+    .public-shell .pw-support .pw-grid > .pw-card:last-child {
+        grid-column: 4 / span 2;
+    }
+}
+
+/* Find Assistance: centred guidance with three equal icon-first actions. */
+.public-shell .pw-assistance-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 36px;
+    text-align: center;
+}
+
+.public-shell .pw-assistance-choice > div {
+    max-width: 720px;
+    margin-right: 0;
+}
+
+.public-shell .pw-assistance-choice .pw-card__links--row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    justify-content: center;
+    gap: 14px;
+    width: 100%;
+    max-width: 860px;
+    margin-top: 0;
+}
+
+.public-shell .pw-assistance-choice .btn {
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    min-height: 104px;
+    margin-left: 0;
+    padding: 16px 14px;
+    justify-content: center;
+    text-align: center;
+}
+
+.public-shell a.pw-assistance-choice__primary,
+.public-shell a.pw-assistance-choice__primary:hover,
+.public-shell a.pw-assistance-choice__primary:focus-visible {
+    background: var(--deep);
+    border-color: var(--deep);
+    color: var(--white);
+}
+
+.public-shell a.pw-assistance-choice__primary:hover,
+.public-shell a.pw-assistance-choice__primary:focus-visible {
+    background: var(--midnight);
+    border-color: var(--midnight);
+}
+
+.public-shell a.pw-assistance-choice__emergency,
+.public-shell a.pw-assistance-choice__emergency:hover,
+.public-shell a.pw-assistance-choice__emergency:focus-visible {
+    background: var(--white);
+    border-color: var(--coral);
+    color: var(--coral);
+}
+
+.public-shell a.pw-assistance-choice__emergency:hover,
+.public-shell a.pw-assistance-choice__emergency:focus-visible {
+    background: var(--coral-soft);
+}
+
+.public-shell a.pw-assistance-choice__support,
+.public-shell a.pw-assistance-choice__support:hover,
+.public-shell a.pw-assistance-choice__support:focus-visible {
+    background: var(--white);
+    border-color: var(--deep);
+    color: var(--deep);
+}
+
+.public-shell a.pw-assistance-choice__support:hover,
+.public-shell a.pw-assistance-choice__support:focus-visible {
+    background: var(--pale);
+}
+
+@media (max-width: 900px) {
+    .public-shell .pw-assistance-choice {
+        padding: 28px 20px;
+    }
+
+    .public-shell .pw-assistance-choice .pw-card__links--row {
+        grid-template-columns: 1fr;
+        max-width: 420px;
+    }
+}
+
+/* Contact channels: three equal cards on desktop, stacked on mobile. */
+@media (min-width: 900px) {
+    .public-shell .public-info--contact .contact-options {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .public-shell .public-info--contact .contact-options article {
+        height: 100%;
+    }
+}
+
+/* Footer contact list and centred prototype disclosure. */
+.public-shell .public-footer__contact {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.public-shell .public-footer__bottom {
+    justify-content: center;
+    text-align: center;
 }

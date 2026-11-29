@@ -9,7 +9,7 @@ namespace Cms.Api.Controllers;
 /// <summary>SystemAdmin organisation management.</summary>
 [ApiController]
 [Route("api/v1/organisations")]
-[Authorize(Policy = "AdminOnly")]
+[Authorize]
 [Consumes("application/json")]
 [Produces("application/json")]
 public sealed class OrganisationsController : ControllerBase
@@ -23,6 +23,7 @@ public sealed class OrganisationsController : ControllerBase
 
     /// <summary>Lists organisations with paging and filters.</summary>
     [HttpGet]
+    [Authorize(Roles = "SystemAdmin,EmergencyCoordinator")]
     [ProducesResponseType(typeof(PagedResultDto<OrganisationDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResultDto<OrganisationDto>>> GetOrganisations(
         [FromQuery] string? search,
@@ -41,6 +42,7 @@ public sealed class OrganisationsController : ControllerBase
 
     /// <summary>Gets one organisation.</summary>
     [HttpGet("{id:guid}")]
+    [Authorize(Roles = "SystemAdmin,EmergencyCoordinator")]
     [ProducesResponseType(typeof(OrganisationDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<OrganisationDto>> GetOrganisation(
@@ -52,6 +54,7 @@ public sealed class OrganisationsController : ControllerBase
 
     /// <summary>Creates an organisation.</summary>
     [HttpPost]
+    [Authorize(Policy = "AdminOnly")]
     [ProducesResponseType(typeof(OrganisationDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<OrganisationDto>> CreateOrganisation(
@@ -64,6 +67,7 @@ public sealed class OrganisationsController : ControllerBase
 
     /// <summary>Updates an organisation or deactivates it.</summary>
     [HttpPatch("{id:guid}")]
+    [Authorize(Policy = "AdminOnly")]
     [ProducesResponseType(typeof(OrganisationDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<OrganisationDto>> UpdateOrganisation(

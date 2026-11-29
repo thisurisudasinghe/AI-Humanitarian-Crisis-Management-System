@@ -106,7 +106,7 @@ export default function SupportPage() {
   const t = useT();
 
   return (
-    <main className="public-info pw-page">
+    <main className="public-info pw-page pw-support">
       <header className="page-hero">
         <div className="page-hero-lines" />
         <div className="eyebrow">
@@ -133,7 +133,6 @@ export default function SupportPage() {
         <section className="pw-section" aria-labelledby="pw-support-paths">
           <div className="pw-section__head">
             <h2 id="pw-support-paths">{t("pw.support.pathsTitle")}</h2>
-            <p>{t("pw.support.pathsBody")}</p>
           </div>
           <div className="pw-grid">
             {GUIDE_CARDS.map((card) => (

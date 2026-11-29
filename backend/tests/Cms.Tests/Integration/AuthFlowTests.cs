@@ -1,3 +1,4 @@
+
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Json;
@@ -7,6 +8,7 @@ using Cms.Application.DTOs;
 using Cms.Application.DTOs.Authentication;
 using Cms.Domain.Constants;
 using Cms.Infrastructure.Data;
+using Cms.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
@@ -28,25 +30,50 @@ public sealed class AuthFlowTests : IClassFixture<CmsWebApplicationFactory>
         await _factory.EnsureSeededAsync();
         using var client = _factory.CreateClient();
 
+        var email = "new.citizen@tests.local";
+
         var response = await client.PostAsJsonAsync("/api/v1/auth/register", new
         {
             fullName = "New Citizen",
-            email = "new.citizen@tests.local",
+            email,
             phoneNumber = "0771234567",
             password = TestSecrets.Password
         });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
 
-        var auth = await response.Content.ReadFromJsonAsync<AuthResponseDto>();
-        Assert.NotNull(auth);
-        Assert.Single(auth!.Roles);
-        Assert.Equal(RoleNames.Citizen, auth.Roles.Single());
-        Assert.Equal("new.citizen@tests.local", auth.Email);
+        var registration = await response.Content
+            .ReadFromJsonAsync<RegistrationResponseDto>();
 
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(auth.AccessToken);
-        Assert.Single(token.Claims, claim => claim.Type == "role");
-        Assert.DoesNotContain(token.Claims, claim => claim.Type == "orgId");
+        Assert.NotNull(registration);
+        Assert.True(registration!.EmailVerificationRequired);
+
+        // Registration must not return authentication credentials.
+        using var document = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync());
+
+        Assert.False(document.RootElement.TryGetProperty("accessToken", out _));
+        Assert.False(document.RootElement.TryGetProperty("refreshToken", out _));
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CmsDbContext>();
+        var emailProtection = scope.ServiceProvider
+            .GetRequiredService<EmailProtectionService>();
+
+        var emailHash = emailProtection.HashEmail(email);
+
+        var user = await db.Users
+            .AsNoTracking()
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .SingleAsync(u => u.EmailHash == emailHash);
+
+        Assert.Equal(emailHash, user.EmailHash);
+        Assert.False(user.IsEmailVerified);
+        Assert.Single(user.UserRoles);
+        Assert.Equal(
+            RoleNames.Citizen,
+            user.UserRoles.Single().Role.Name);
     }
 
     [Fact]
@@ -141,7 +168,8 @@ public sealed class AuthFlowTests : IClassFixture<CmsWebApplicationFactory>
     public async Task Logout_revokes_refresh_token()
     {
         var auth = await _factory.LoginAsync(CmsWebApplicationFactory.CitizenEmail);
-        using var client = await _factory.CreateAuthenticatedClientAsync(CmsWebApplicationFactory.CitizenEmail);
+        using var client = await _factory.CreateAuthenticatedClientAsync(
+            CmsWebApplicationFactory.CitizenEmail);
 
         var logout = await client.PostAsJsonAsync("/api/v1/auth/logout", new
         {
@@ -162,7 +190,8 @@ public sealed class AuthFlowTests : IClassFixture<CmsWebApplicationFactory>
     [Fact]
     public async Task Me_returns_current_user_with_decrypted_email()
     {
-        using var client = await _factory.CreateAuthenticatedClientAsync(CmsWebApplicationFactory.OfficerEmail);
+        using var client = await _factory.CreateAuthenticatedClientAsync(
+            CmsWebApplicationFactory.OfficerEmail);
 
         var response = await client.GetAsync("/api/v1/auth/me");
 
@@ -178,7 +207,8 @@ public sealed class AuthFlowTests : IClassFixture<CmsWebApplicationFactory>
     [InlineData("GET", "/api/v1/auth/me")]
     [InlineData("GET", "/api/v1/auth/role-check")]
     [InlineData("POST", "/api/v1/auth/logout")]
-    public async Task Protected_auth_endpoints_reject_anonymous_callers(string method, string path)
+    public async Task Protected_auth_endpoints_reject_anonymous_callers(
+        string method, string path)
     {
         await _factory.EnsureSeededAsync();
         using var client = _factory.CreateClient();
@@ -195,13 +225,24 @@ public sealed class AuthFlowTests : IClassFixture<CmsWebApplicationFactory>
     [Fact]
     public async Task Two_role_user_passes_role_policy_and_single_role_users_fail()
     {
-        using var officer = await _factory.CreateAuthenticatedClientAsync(CmsWebApplicationFactory.OfficerEmail);
-        using var citizen = await _factory.CreateAuthenticatedClientAsync(CmsWebApplicationFactory.CitizenEmail);
-        using var admin = await _factory.CreateAuthenticatedClientAsync(CmsWebApplicationFactory.AdminEmail);
+        using var officer = await _factory.CreateAuthenticatedClientAsync(
+            CmsWebApplicationFactory.OfficerEmail);
+        using var citizen = await _factory.CreateAuthenticatedClientAsync(
+            CmsWebApplicationFactory.CitizenEmail);
+        using var admin = await _factory.CreateAuthenticatedClientAsync(
+            CmsWebApplicationFactory.AdminEmail);
 
-        Assert.Equal(HttpStatusCode.OK, (await officer.GetAsync("/api/v1/auth/role-check")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await citizen.GetAsync("/api/v1/auth/role-check")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/v1/auth/role-check")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await officer.GetAsync("/api/v1/auth/role-check")).StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await citizen.GetAsync("/api/v1/auth/role-check")).StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await admin.GetAsync("/api/v1/auth/role-check")).StatusCode);
     }
 
     [Fact]
@@ -274,7 +315,8 @@ public sealed class AuthFlowTests : IClassFixture<CmsWebApplicationFactory>
     [InlineData("+94771234567", "+94771234567")]
     [InlineData("077-123 4567", "+94771234567")]
     [InlineData("+94 77 123 4567", "+94771234567")]
-    public async Task Register_normalizes_valid_sri_lankan_phone_numbers(string input, string expected)
+    public async Task Register_normalizes_valid_sri_lankan_phone_numbers(
+        string input, string expected)
     {
         await _factory.EnsureSeededAsync();
         using var client = _factory.CreateClient();
@@ -289,18 +331,33 @@ public sealed class AuthFlowTests : IClassFixture<CmsWebApplicationFactory>
         });
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var auth = await response.Content.ReadFromJsonAsync<AuthResponseDto>();
-        Assert.NotNull(auth);
+
+        var registration = await response.Content
+            .ReadFromJsonAsync<RegistrationResponseDto>();
+
+        Assert.NotNull(registration);
+        Assert.True(registration!.EmailVerificationRequired);
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<CmsDbContext>();
-        var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == auth!.UserId);
+        var emailProtection = scope.ServiceProvider
+            .GetRequiredService<EmailProtectionService>();
+
+        var emailHash = emailProtection.HashEmail(email);
+
+        var user = await db.Users
+            .AsNoTracking()
+            .SingleAsync(u => u.EmailHash == emailHash);
+
         Assert.Equal(expected, user.PhoneNumber);
+        Assert.False(user.IsEmailVerified);
     }
 
     private static async Task<string?> GetErrorCodeAsync(HttpResponseMessage response)
     {
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        using var document = JsonDocument.Parse(
+            await response.Content.ReadAsStringAsync());
+
         return document.RootElement.GetProperty("code").GetString();
     }
 }

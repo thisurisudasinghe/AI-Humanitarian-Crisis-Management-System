@@ -15,6 +15,7 @@ const publicLinks = [
   { key: "nav.about", href: "/about", icon: "info" },
   { key: "nav.services", href: "/services", icon: "layers" },
   { key: "nav.howItWorks", href: "/how-it-works", icon: "route" },
+  { key: "nav.getSupport", href: "/support", icon: "help-circle" },
   { key: "nav.liveMap", href: "/live-map", icon: "layers" }
 ] as const;
 

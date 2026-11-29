@@ -8,12 +8,14 @@ export function Brand({
   light = false,
   href = "/",
   className = "",
-  ariaLabel
+  ariaLabel,
+  showTagline = false
 }: {
   light?: boolean;
   href?: string;
   className?: string;
   ariaLabel?: string;
+  showTagline?: boolean;
 }) {
   const t = useT();
   return (
@@ -25,7 +27,10 @@ export function Brand({
       <span className="brand-mark">
         <Icon name="heart" size={18} />
       </span>
-      <span>SAFEWAY</span>
+      <span className="brand-copy">
+        <span>SAFEWAY</span>
+        {showTagline ? <span className="brand-tagline">{t("shell.brandTagline")}</span> : null}
+      </span>
     </Link>
   );
 }

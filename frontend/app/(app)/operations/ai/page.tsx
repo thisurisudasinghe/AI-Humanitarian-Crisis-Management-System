@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AuthGuard } from "@/components/AuthGuard";
 import { Icon } from "@/components/safeway/Icon";
-import { Badge, Button, Input, Skeleton, Toast } from "@/components/ui";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
+import { Button, Input, Skeleton, Toast } from "@/components/ui";
 import { formatDate } from "@/lib/admin";
+import { revealSection } from "@/lib/form-feedback";
 
 import { useT } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
@@ -26,6 +28,13 @@ import { RoleNames, StaffRoles } from "@/lib/roles";
 
 type Notice = { message: string; tone: "error" | "success" } | null;
 type Filters = { type: string; targetId: string };
+
+const decisionPresentation: Record<string, { badge: string; labelKey: string }> = {
+  Approved: { badge: "badge green", labelKey: "operations.decisions.outcomeApproved" },
+  Modified: { badge: "badge amber", labelKey: "operations.decisions.outcomeModified" },
+  Rejected: { badge: "badge coral", labelKey: "operations.decisions.outcomeRejected" },
+  Deferred: { badge: "badge muted", labelKey: "operations.decisions.outcomeDeferred" }
+};
 
 // Mirrors Cms.Application.Governance.DecisionRolePolicy.RolesFor. SystemAdmin
 // is deliberately not a decider; only the roles below can record a decision.
@@ -61,24 +70,13 @@ function confidencePercent(value: number): number {
 function PayloadDetails({ value }: { value?: string | null }) {
   const t = useT();
   if (!value) {
-    return <span>—</span>;
+    return <span>{t("common.notAvailable")}</span>;
   }
 
   return (
     <details>
       <summary>{t("operations.ai.viewPayloadJson")}</summary>
-      <pre
-        style={{
-          whiteSpace: "pre-wrap",
-          overflowWrap: "anywhere",
-          fontSize: 11,
-          padding: 10,
-          background: "#f5f8fa",
-          border: "1px solid var(--line)"
-        }}
-      >
-        {value}
-      </pre>
+      <pre className="json-pre">{value}</pre>
     </details>
   );
 }
@@ -101,6 +99,7 @@ export default function AiDecisionSupportPage() {
   const [reason, setReason] = useState("");
   const [finalPayloadJson, setFinalPayloadJson] = useState("");
   const [notice, setNotice] = useState<Notice>(null);
+  const revealReviewRef = useRef(false);
 
   const load = useCallback(async (next: Filters) => {
     setLoading(true);
@@ -134,6 +133,8 @@ export default function AiDecisionSupportPage() {
 
     let cancelled = false;
     setDetailLoading(true);
+    setDecisionsLoading(true);
+    setDecisions([]);
 
     void getRecommendation(selectedId)
       .then((item) => {
@@ -162,7 +163,9 @@ export default function AiDecisionSupportPage() {
     };
   }, [selectedId]);
 
+  const decisionRequestVersion = useRef(0);
   const loadDecisions = useCallback(async () => {
+    const version = ++decisionRequestVersion.current;
     if (!selectedId) {
       setDecisions([]);
       return;
@@ -171,17 +174,24 @@ export default function AiDecisionSupportPage() {
     setDecisionsLoading(true);
 
     try {
-      setDecisions(await getRecommendationDecisions(selectedId));
+      const items = await getRecommendationDecisions(selectedId);
+      if (version === decisionRequestVersion.current) setDecisions(items);
     } catch (error) {
-      setNotice({ message: localizedErrorMessage(error, t), tone: "error" });
+      if (version === decisionRequestVersion.current) setNotice({ message: localizedErrorMessage(error, t), tone: "error" });
     } finally {
-      setDecisionsLoading(false);
+      if (version === decisionRequestVersion.current) setDecisionsLoading(false);
     }
   }, [selectedId]);
 
   useEffect(() => {
     void loadDecisions();
   }, [loadDecisions]);
+
+  useEffect(() => {
+    if (!revealReviewRef.current || detailLoading || !selected || selected.id !== selectedId) return;
+    revealReviewRef.current = false;
+    window.requestAnimationFrame(() => revealSection("ai-selected-review"));
+  }, [detailLoading, selected, selectedId]);
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -288,18 +298,24 @@ export default function AiDecisionSupportPage() {
         onDismiss={() => setNotice(null)}
       />
 
-      <section className="ops-card">
+      <section
+        className="ops-card ai-decision-table"
+        id="ai-recommendation-queue"
+        aria-labelledby="ai-recommendation-queue-heading"
+      >
         <div className="card-heading">
           <div>
-            <h3>{t("operations.shared.recommendationQueue")}</h3>
+            <h3 id="ai-recommendation-queue-heading">{t("operations.shared.recommendationQueue")}</h3>
             <p>{t("operations.ai.queueSubtitle")}</p>
           </div>
-          <Button variant="secondary" onClick={() => void load(filters)} disabled={loading}>
-            {t("operations.shared.refresh")}
-          </Button>
+          <RefreshButton
+            onRefresh={() => load(filters)}
+            label={t("operations.shared.refresh")}
+            disabled={loading}
+          />
         </div>
 
-        <form className="filters" onSubmit={applyFilters} style={{ padding: 20 }}>
+        <form className="filters ai-filters" onSubmit={applyFilters}>
           <Input
             label={t("operations.ai.typeLabel")}
             placeholder={t("operations.ai.typePlaceholder")}
@@ -312,7 +328,7 @@ export default function AiDecisionSupportPage() {
             value={targetFilter}
             onChange={(event) => setTargetFilter(event.target.value)}
           />
-          <Button type="submit" disabled={loading}>
+          <Button type="submit" className="ai-filters__submit" disabled={loading}>
             {t("operations.shared.applyFilters")}
           </Button>
         </form>
@@ -325,7 +341,7 @@ export default function AiDecisionSupportPage() {
           <div className="empty-state">{t("operations.ai.emptyQueue")}</div>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table ai-decision-table__queue">
               <thead>
                 <tr>
                   <th scope="col">{t("operations.ai.typeLabel")}</th>
@@ -338,7 +354,7 @@ export default function AiDecisionSupportPage() {
               </thead>
               <tbody>
                 {recommendations.map((item) => (
-                  <tr key={item.id}>
+                  <tr key={item.id} className={selectedId === item.id ? "is-selected" : undefined}>
                     <td>
                       <strong>{item.type}</strong>
                       <div className="metric__label">{item.rationale}</div>
@@ -352,7 +368,11 @@ export default function AiDecisionSupportPage() {
                     <td>
                       <Button
                         variant="secondary"
-                        onClick={() => setSelectedId(item.id)}
+                        className={selectedId === item.id ? "ai-review-button ai-review-button--selected" : "ai-review-button ai-review-button--view"}
+                        onClick={() => {
+                          revealReviewRef.current = true;
+                          setSelectedId(item.id);
+                        }}
                         disabled={selectedId === item.id}
                       >
                         {selectedId === item.id ? t("operations.shared.selected") : t("operations.shared.view")}
@@ -366,19 +386,31 @@ export default function AiDecisionSupportPage() {
         )}
       </section>
 
-      <section className="ops-card ai-review" style={{ marginTop: 16 }}>
+      <section
+        className="ops-card ai-review ai-decision-table"
+        id="ai-selected-review"
+        aria-labelledby="ai-selected-review-heading"
+        style={{ marginTop: 16 }}
+      >
         <div className="ai-review-title">
           <span>
             <Icon name="brain" />
           </span>
           <div>
             <i>{t("operations.shared.aiDecisionSupport")}</i>
-            <h3>{t("operations.ai.selectedTitle")}</h3>
+            <h3 id="ai-selected-review-heading">{t("operations.ai.selectedTitle")}</h3>
           </div>
           <small>
             <Icon name="shield" size={13} /> {t("operations.shared.requiresHumanReview")}
           </small>
         </div>
+        <button
+          type="button"
+          className="ai-review__back"
+          onClick={() => revealSection("ai-recommendation-queue")}
+        >
+          <Icon name="arrowLeft" size={15} /> {t("operations.ai.backToRecommendations")}
+        </button>
 
         {detailLoading ? (
           <div style={{ padding: 22 }}>
@@ -427,7 +459,7 @@ export default function AiDecisionSupportPage() {
               <PayloadDetails value={selected.payloadJson} />
             </div>
 
-            {can(decisionRolesFor(selected.type)) ? (
+            {can(decisionRolesFor(selected.type)) && !decisionsLoading && decisions.length === 0 ? (
               <form onSubmit={submitDecision} style={{ padding: "0 22px 20px" }}>
                 <label className="field">
                   <span className="field__label">{t("operations.ai.decisionLabel")}</span>
@@ -474,7 +506,11 @@ export default function AiDecisionSupportPage() {
                 ) : null}
 
                 <div className="actions">
-                  <Button type="submit" disabled={saving}>
+                  <Button
+                    type="submit"
+                    className={`ai-decision-submit ai-decision-submit--${outcome.toLowerCase()}`}
+                    disabled={saving}
+                  >
                     {saving ? t("operations.ai.saving") : t("operations.ai.recordDecision")}
                   </Button>
                   <span className="metric__label">
@@ -507,21 +543,29 @@ export default function AiDecisionSupportPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {decisions.map((decision) => (
-                        <tr key={decision.id}>
-                          <td>
-                            <Badge>{decision.outcome}</Badge>
-                          </td>
-                          <td>{decision.reason}</td>
-                          <td>
-                            <PayloadDetails value={decision.finalPayloadJson} />
-                          </td>
-                          <td>
-                            <code>{decision.decidedBy}</code>
-                          </td>
-                          <td>{formatDate(decision.decidedAt)}</td>
-                        </tr>
-                      ))}
+                      {decisions.map((decision) => {
+                        const presentation = decisionPresentation[decision.outcome] ?? {
+                          badge: "badge muted",
+                          labelKey: "operations.decisions.outcomeUnknown"
+                        };
+                        return (
+                          <tr key={decision.id}>
+                            <td>
+                              <span className={presentation.badge} title={decision.outcome}>
+                                {t(presentation.labelKey, { value: decision.outcome })}
+                              </span>
+                            </td>
+                            <td>{decision.reason}</td>
+                            <td>
+                              <PayloadDetails value={decision.finalPayloadJson} />
+                            </td>
+                            <td>
+                              <code>{decision.decidedBy}</code>
+                            </td>
+                            <td>{formatDate(decision.decidedAt)}</td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

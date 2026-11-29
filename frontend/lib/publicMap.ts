@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { parseFiniteCoordinate } from "@/lib/map-coordinates";
 
 /** Anonymous, privacy-safe projections returned by GET /api/v1/public/map. */
 export interface PublicMapIncident {
@@ -91,7 +92,5 @@ export function publicMapStatusLabelKey(status: string): string | null {
 }
 
 export function finiteCoordinate(value: number | null | undefined): number | null {
-  if (value === null || value === undefined) return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  return parseFiniteCoordinate(value);
 }

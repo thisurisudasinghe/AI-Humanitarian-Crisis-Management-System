@@ -28,15 +28,24 @@ export function Button({
 type FieldProps = {
   label: string;
   error?: string;
+  errorId?: string;
+  required?: boolean;
   children: ReactNode;
 };
 
-export function Field({ label, error, children }: FieldProps) {
+export function Field({ label, error, errorId, required, children }: FieldProps) {
   return (
     <label className="field">
-      <span className="field__label">{label}</span>
+      <span className="field__label">
+        {label}
+        {required ? <span className="field__required" aria-hidden="true"> *</span> : null}
+      </span>
       {children}
-      {error ? <span className="field__error">{error}</span> : null}
+      {error ? (
+        <span id={errorId} className="field__error" role="alert">
+          {error}
+        </span>
+      ) : null}
     </label>
   );
 }
@@ -46,12 +55,28 @@ type InputProps = InputHTMLAttributes<HTMLInputElement> & {
   error?: string;
 };
 
-export function Input({ label, error, id, ...props }: InputProps) {
+export function Input({
+  label,
+  error,
+  id,
+  required,
+  "aria-describedby": ariaDescribedBy,
+  ...props
+}: InputProps) {
   const inputId = id ?? label.toLowerCase().replace(/\s+/g, "-");
+  const errorId = error ? `${inputId}-error` : undefined;
+  const describedBy = [ariaDescribedBy, errorId].filter(Boolean).join(" ") || undefined;
 
   return (
-    <Field label={label} error={error}>
-      <input id={inputId} className="input" aria-invalid={Boolean(error)} {...props} />
+    <Field label={label} error={error} errorId={errorId} required={required}>
+      <input
+        id={inputId}
+        className="input"
+        aria-invalid={Boolean(error)}
+        aria-describedby={describedBy}
+        required={required}
+        {...props}
+      />
     </Field>
   );
 }
@@ -62,12 +87,29 @@ type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
   children: ReactNode;
 };
 
-export function Select({ label, error, id, children, ...props }: SelectProps) {
+export function Select({
+  label,
+  error,
+  id,
+  required,
+  "aria-describedby": ariaDescribedBy,
+  children,
+  ...props
+}: SelectProps) {
   const selectId = id ?? label.toLowerCase().replace(/\s+/g, "-");
+  const errorId = error ? `${selectId}-error` : undefined;
+  const describedBy = [ariaDescribedBy, errorId].filter(Boolean).join(" ") || undefined;
 
   return (
-    <Field label={label} error={error}>
-      <select id={selectId} className="input" aria-invalid={Boolean(error)} {...props}>
+    <Field label={label} error={error} errorId={errorId} required={required}>
+      <select
+        id={selectId}
+        className="input"
+        aria-invalid={Boolean(error)}
+        aria-describedby={describedBy}
+        required={required}
+        {...props}
+      >
         {children}
       </select>
     </Field>
@@ -81,7 +123,7 @@ export function Badge({ children }: { children: ReactNode }) {
 export function StatusBadge({ active }: { active: boolean }) {
   const t = useT();
   return (
-    <span className={`badge ${active ? "badge--ok" : "badge--muted"}`}>
+    <span className={`badge ${active ? "green" : "muted"}`}>
       {active ? t("ui.active") : t("ui.inactive")}
     </span>
   );
@@ -114,6 +156,11 @@ export function Modal({
   const t = useT();
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     previousFocusRef.current = document.activeElement as HTMLElement | null;
@@ -125,7 +172,7 @@ export function Modal({
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab" || !dialogRef.current) {
@@ -156,7 +203,7 @@ export function Modal({
       window.removeEventListener("keydown", onKeyDown);
       previousFocusRef.current?.focus();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
@@ -185,12 +232,16 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
+  tone = "danger",
+  busy = false,
   onConfirm,
   onCancel
 }: {
   title: string;
   message: string;
   confirmLabel?: string;
+  tone?: "primary" | "danger";
+  busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -199,10 +250,10 @@ export function ConfirmDialog({
     <Modal title={title} onClose={onCancel}>
       <p>{message}</p>
       <div className="actions">
-        <Button variant="danger" onClick={onConfirm}>
+        <Button variant={tone} onClick={onConfirm} disabled={busy} aria-busy={busy}>
           {confirmLabel ?? t("ui.confirm")}
         </Button>
-        <Button variant="secondary" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel} disabled={busy}>
           {t("ui.cancel")}
         </Button>
       </div>
@@ -253,11 +304,16 @@ export function ServerTable<T>({
   rows: T[];
   page: number;
   pageSize: number;
-  totalCount: number;
+  totalCount: number | null;
   onPageChange: (page: number) => void;
   emptyMessage?: string;
 }) {
   const t = useT();
+
+  if (totalCount === null) {
+    return <EmptyState>{t("common.notAvailable")}</EmptyState>;
+  }
+
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   if (rows.length === 0) {

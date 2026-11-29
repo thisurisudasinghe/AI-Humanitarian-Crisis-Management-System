@@ -161,6 +161,21 @@ public sealed class RequestService : IRequestService
             $"Request.Submitted:{entity.Id}:1",
             cancellationToken);
 
+        await _writer.AddNotificationAsync(
+            entity.Id,
+            userId,
+            "Request.Submitted",
+            new
+            {
+                requestId = entity.Id.ToString(),
+                category = request.Category.ToString(),
+                urgency = request.Urgency.ToString(),
+                status = entity.Status.ToString(),
+                link = $"/my-reports/{entity.Id}"
+            },
+            0,
+            cancellationToken);
+
         await _context.SaveChangesAsync(cancellationToken);
         return entity.Id;
     }
@@ -242,6 +257,7 @@ public sealed class RequestService : IRequestService
                     "Only staff can assign a request.");
             }
 
+            var changed = entity.AssignedToUserId != request.AssignedToUserId.Value;
             entity.AssignedToUserId = request.AssignedToUserId.Value;
             entity.UpdatedAt = _dateTimeService.UtcNow;
             await _writer.AddAuditAsync(
@@ -251,6 +267,27 @@ public sealed class RequestService : IRequestService
                 new { assignedToUserId = entity.AssignedToUserId.Value },
                 _currentUser.UserId,
                 cancellationToken);
+            if (changed)
+            {
+                await _writer.AddOutboxAsync(
+                    "Notification.Send",
+                    entity.Id,
+                    new
+                    {
+                        RecipientUserId = entity.RequesterUserId,
+                        RequestId = entity.Id,
+                        TemplateKey = "Request.Assigned",
+                        Language = "en",
+                        Data = new Dictionary<string, string>
+                        {
+                            ["requestId"] = entity.Id.ToString(),
+                            ["assignee"] = "an authorised case responder",
+                            ["link"] = $"/my-reports/{entity.Id}"
+                        }
+                    },
+                    $"Notification.Send:{entity.Id}:assigned:{entity.AssignedToUserId.Value}",
+                    cancellationToken);
+            }
             await _context.SaveChangesAsync(cancellationToken);
             return;
         }
@@ -390,6 +427,7 @@ public sealed class RequestService : IRequestService
             .FirstOrDefaultAsync(r => r.Id == requestId, cancellationToken)
             ?? throw new NotFoundException("REQUEST_NOT_FOUND", $"Request {requestId} was not found.");
 
+        var changed = entity.AssignedToUserId != request.AssignedToUserId;
         entity.AssignedToUserId = request.AssignedToUserId;
         entity.UpdatedAt = _dateTimeService.UtcNow;
         await _writer.AddAuditAsync(
@@ -399,6 +437,27 @@ public sealed class RequestService : IRequestService
             new { assignedToUserId = request.AssignedToUserId },
             _currentUser.UserId,
             cancellationToken);
+        if (changed)
+        {
+            await _writer.AddOutboxAsync(
+                "Notification.Send",
+                requestId,
+                new
+                {
+                    RecipientUserId = entity.RequesterUserId,
+                    RequestId = requestId,
+                    TemplateKey = "Request.Assigned",
+                    Language = "en",
+                    Data = new Dictionary<string, string>
+                    {
+                        ["requestId"] = requestId.ToString(),
+                        ["assignee"] = "an authorised case responder",
+                        ["link"] = $"/my-reports/{requestId}"
+                    }
+                },
+                $"Notification.Send:{requestId}:assigned:{request.AssignedToUserId}",
+                cancellationToken);
+        }
         await _context.SaveChangesAsync(cancellationToken);
     }
 

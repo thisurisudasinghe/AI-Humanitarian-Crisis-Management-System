@@ -31,7 +31,7 @@ export default function HomePage() {
           </h1>
           <p>{t("home.heroCopy")}</p>
           <div className="centered-actions">
-            <Link className="btn btn-white public-hero__cta" href="/report">
+            <Link className="btn btn-primary public-hero__cta" href="/report">
               <Icon name="alert" size={18} />
               {t("nav.reportCrisis")}
               <Icon name="arrow" size={18} />

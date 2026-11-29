@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using Cms.Application.Common;
 using Cms.Application.Contracts;
@@ -14,6 +14,7 @@ using Cms.Infrastructure.Notifications;
 using Cms.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Cms.Infrastructure.Services;
@@ -34,6 +35,7 @@ public sealed class AuthenticationService : IAuthenticationService
     private readonly IDateTimeService _dateTimeService;
     private readonly INotificationSender _notificationSender;
     private readonly SmtpOptions _smtpOptions;
+    private readonly ILogger<AuthenticationService>? _logger;
 
     public AuthenticationService(
         CmsDbContext db,
@@ -45,7 +47,8 @@ public sealed class AuthenticationService : IAuthenticationService
         PasswordHashingService passwordHashing,
         IDateTimeService dateTimeService,
         INotificationSender notificationSender,
-        IOptions<SmtpOptions> smtpOptions)
+        IOptions<SmtpOptions> smtpOptions,
+        ILogger<AuthenticationService>? logger = null)
     {
         _db = db;
         _configuration = configuration;
@@ -57,9 +60,10 @@ public sealed class AuthenticationService : IAuthenticationService
         _dateTimeService = dateTimeService;
         _notificationSender = notificationSender;
         _smtpOptions = smtpOptions.Value;
+        _logger = logger;
     }
 
-    public async Task<AuthResponseDto> RegisterAsync(
+    public async Task<RegistrationResponseDto> RegisterAsync(
         RegisterRequestDto request,
         CancellationToken cancellationToken = default)
     {
@@ -154,7 +158,7 @@ public sealed class AuthenticationService : IAuthenticationService
             await EnsureDonorProfileAsync(user, email, cancellationToken);
         }
 
-        var response = await IssueTokensAsync(user, email, cancellationToken);
+        // No authentication tokens are issued before email verification.
 
         await _auditLogger.LogAsync(
             user.Id,
@@ -164,7 +168,9 @@ public sealed class AuthenticationService : IAuthenticationService
             new { email, accountPurpose = requestedPurpose ?? RoleNames.Citizen, roles = roleNames },
             cancellationToken);
 
-        return response;
+        await IssueAndSendEmailVerificationAsync(user, isRegistration: true, cancellationToken);
+
+        return new RegistrationResponseDto();
     }
 
     public async Task<AuthResponseDto> LoginAsync(
@@ -222,6 +228,20 @@ public sealed class AuthenticationService : IAuthenticationService
 
             throw new UnauthorizedAccessException("This account is not active.");
         }
+
+        if (!user.IsEmailVerified)
+{
+    await _auditLogger.LogAsync(
+        user.Id,
+        AuditActions.UserLoggedIn,
+        "identity.User",
+        user.Id.ToString(),
+        new { outcome = "FailedEmailNotVerified" },
+        cancellationToken);
+
+    throw new UnauthorizedAccessException(
+        "Please verify your email address before logging in.");
+}
 
         user.LastLoginAt = _dateTimeService.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
@@ -306,6 +326,12 @@ public sealed class AuthenticationService : IAuthenticationService
         if (stored.User.Status != UserStatus.Active)
         {
             throw new UnauthorizedAccessException("This account is not active.");
+        }
+
+        if (!stored.User.IsEmailVerified)
+        {
+            throw new UnauthorizedAccessException(
+                "Please verify your email address before logging in.");
         }
 
         stored.IsRevoked = true;
@@ -574,6 +600,11 @@ public sealed class AuthenticationService : IAuthenticationService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _logger?.LogWarning(
+                "Password reset email delivery failed for user {UserId}: {ErrorType}",
+                user.Id,
+                ex.GetType().Name);
+
             await _auditLogger.LogAsync(
                 user.Id,
                 AuditActions.PasswordResetRequested,
@@ -678,6 +709,231 @@ public sealed class AuthenticationService : IAuthenticationService
             user.Id.ToString(),
             new { outcome = "Success" },
             cancellationToken);
+    }
+
+    public async Task<VerifyEmailResponseDto> VerifyEmailAsync(
+        VerifyEmailRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var token = (request.Token ?? string.Empty).Trim();
+        if (token.Length == 0)
+        {
+            throw new ValidationException(
+                "A verification token is required.",
+                new Dictionary<string, string[]>
+                {
+                    [nameof(request.Token)] = ["A verification token is required."]
+                });
+        }
+
+        var tokenHash = HashRefreshToken(token);
+        var now = _dateTimeService.UtcNow;
+        var storedToken = await _db.EmailVerificationTokens
+            .Include(candidate => candidate.User)
+            .SingleOrDefaultAsync(candidate => candidate.TokenHash == tokenHash, cancellationToken);
+
+        if (storedToken is null ||
+            storedToken.UsedAt is not null ||
+            storedToken.ExpiresAt <= now ||
+            storedToken.User.Status != UserStatus.Active)
+        {
+            await _auditLogger.LogAsync(
+                storedToken?.UserId,
+                AuditActions.EmailVerified,
+                "identity.EmailVerificationToken",
+                storedToken?.Id.ToString(),
+                new { outcome = "InvalidOrExpired" },
+                cancellationToken);
+
+            throw new ValidationException(
+                "This email verification link is invalid or has expired.",
+                new Dictionary<string, string[]>
+                {
+                    [nameof(request.Token)] = ["This email verification link is invalid or has expired."]
+                });
+        }
+
+        var user = storedToken.User;
+        user.IsEmailVerified = true;
+        user.UpdatedAt = now;
+
+        storedToken.UsedAt = now;
+        storedToken.UpdatedAt = now;
+
+        var otherTokens = await _db.EmailVerificationTokens
+            .Where(other => other.UserId == user.Id && other.Id != storedToken.Id && other.UsedAt == null)
+            .ToListAsync(cancellationToken);
+        foreach (var other in otherTokens)
+        {
+            other.UsedAt = now;
+            other.UpdatedAt = now;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        await _auditLogger.LogAsync(
+            user.Id,
+            AuditActions.EmailVerified,
+            "identity.User",
+            user.Id.ToString(),
+            new { outcome = "Verified" },
+            cancellationToken);
+
+        return new VerifyEmailResponseDto
+        {
+            Verified = true,
+            Message = "Your email address has been verified."
+        };
+    }
+
+    public async Task<ResendVerificationResponseDto> ResendVerificationEmailAsync(
+        ResendVerificationRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var email = NormalizeEmail(request.Email);
+        if (!IsValidEmail(email))
+        {
+            throw new ValidationException(
+                "A valid email address is required.",
+                new Dictionary<string, string[]>
+                {
+                    [nameof(request.Email)] = ["A valid email address is required."]
+                });
+        }
+
+        var emailDeliveryConfigured = !string.IsNullOrWhiteSpace(_smtpOptions.Host);
+        var genericResponse = new ResendVerificationResponseDto
+        {
+            EmailDeliveryConfigured = emailDeliveryConfigured,
+            Message = emailDeliveryConfigured
+                ? "If an unverified account with that email address exists, a verification email has been sent."
+                : "Email delivery is not configured for this environment. Verification email could not be sent."
+        };
+
+        var emailHash = _emailProtection.HashEmail(email);
+        var user = await _db.Users
+            .SingleOrDefaultAsync(candidate => candidate.EmailHash == emailHash, cancellationToken);
+
+        if (user is null || user.Status != UserStatus.Active || user.IsEmailVerified)
+        {
+            await _auditLogger.LogAsync(
+                user?.Id,
+                AuditActions.EmailVerificationRequested,
+                "identity.User",
+                user?.Id.ToString(),
+                new
+                {
+                    outcome = user is null
+                        ? "UnknownEmail"
+                        : user.IsEmailVerified
+                            ? "AlreadyVerified"
+                            : "InactiveAccount"
+                },
+                cancellationToken);
+
+            return genericResponse;
+        }
+
+        await IssueAndSendEmailVerificationAsync(user, isRegistration: false, cancellationToken);
+        return genericResponse;
+    }
+
+    private async Task IssueAndSendEmailVerificationAsync(
+        User user,
+        bool isRegistration,
+        CancellationToken cancellationToken)
+    {
+        var now = _dateTimeService.UtcNow;
+        var activeTokens = await _db.EmailVerificationTokens
+            .Where(token => token.UserId == user.Id && token.UsedAt == null && token.ExpiresAt > now)
+            .ToListAsync(cancellationToken);
+
+        foreach (var activeToken in activeTokens)
+        {
+            activeToken.UsedAt = now;
+            activeToken.UpdatedAt = now;
+        }
+
+        var plainToken = CreateSecureToken();
+        var verificationToken = new EmailVerificationToken
+        {
+            UserId = user.Id,
+            TokenHash = HashRefreshToken(plainToken),
+            ExpiresAt = now.AddHours(24),
+            CreatedAt = now
+        };
+
+        _db.EmailVerificationTokens.Add(verificationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var emailDeliveryConfigured = !string.IsNullOrWhiteSpace(_smtpOptions.Host);
+
+        await _auditLogger.LogAsync(
+            user.Id,
+            AuditActions.EmailVerificationRequested,
+            "identity.User",
+            user.Id.ToString(),
+            new
+            {
+                outcome = emailDeliveryConfigured ? "Issued" : "IssuedWithoutEmailDelivery",
+                trigger = isRegistration ? "Registration" : "Resend"
+            },
+            cancellationToken);
+
+        if (!emailDeliveryConfigured)
+        {
+            return;
+        }
+
+        var frontendBaseUrl = (_configuration["Frontend:BaseUrl"] ?? "http://localhost:3000").TrimEnd('/');
+        var verifyLink = $"{frontendBaseUrl}/verify-email?token={Uri.EscapeDataString(plainToken)}";
+        var displayName = $"{user.FirstName} {user.LastName}".Trim();
+        var greeting = string.IsNullOrWhiteSpace(displayName) ? "Hello," : $"Hello {displayName},";
+
+        var notification = new Notification
+        {
+            RecipientUserId = user.Id,
+            Channel = NotificationChannel.Email,
+            TemplateKey = isRegistration ? "Account.WelcomeVerification" : "Account.EmailVerification",
+            Subject = isRegistration
+                ? "Welcome to SAFEWAY â€” Verify your email address"
+                : "Verify your SAFEWAY email address",
+            Body =
+                $"{greeting}\n\n" +
+                (isRegistration
+                    ? "Thank you for registering with SAFEWAY.\n\n"
+                    : "Please verify your email address for your SAFEWAY account.\n\n") +
+                $"Use this link to verify your email address: {verifyLink}\n\n" +
+                "This link expires in 24 hours and can be used only once. " +
+                "If you did not create this account, you can ignore this email.",
+            Status = NotificationStatus.Pending,
+            User = user
+        };
+
+        try
+        {
+            await _notificationSender.SendAsync(notification, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+           _logger?.LogWarning(
+    ex,
+    "Email verification delivery failed for user {UserId}: {ErrorType}",
+    user.Id,
+    ex.GetType().Name);
+
+            await _auditLogger.LogAsync(
+                user.Id,
+                AuditActions.EmailVerificationRequested,
+                "identity.User",
+                user.Id.ToString(),
+                new { outcome = "DeliveryFailed", trigger = isRegistration ? "Registration" : "Resend" },
+                cancellationToken);
+        }
     }
 
     private static string CreateSecureToken()
@@ -934,3 +1190,5 @@ public sealed class AuthenticationService : IAuthenticationService
         return null;
     }
 }
+
+

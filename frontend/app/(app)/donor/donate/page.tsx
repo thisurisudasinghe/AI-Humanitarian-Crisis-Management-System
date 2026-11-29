@@ -1,12 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
+import { useToast } from "@/components/ToastProvider";
 import { DonationLocationPicker, type DonorLocationValue } from "@/components/safeway/DonationLocationPicker";
 import { DonorPage } from "@/components/safeway/DonorPage";
 import { Icon } from "@/components/safeway/Icon";
 import { PortalNotice, PortalState } from "@/components/safeway/PortalPrimitives";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
+import { ConfirmDialog } from "@/components/ui";
+import { focusFirstInvalid, revealSection } from "@/lib/form-feedback";
+import { prefersReducedMotion } from "@/lib/motion";
 import {
   DONOR_CATEGORIES,
   DONOR_UNITS,
@@ -38,6 +43,33 @@ import {
 
 type Choice = "Monetary" | "Material";
 type Currency = (typeof SUPPORTED_CURRENCIES)[number];
+
+type FieldKey =
+  | "type"
+  | "amount"
+  | "notes"
+  | "estimatedValue"
+  | "campaign"
+  | "items"
+  | "location"
+  | "itemName"
+  | "itemCategory"
+  | "itemCustomCategory"
+  | "itemQuantity"
+  | "itemUnit"
+  | "itemCustomUnit"
+  | "itemCondition"
+  | "itemPackaging"
+  | "itemNotes"
+  | "itemExpiry";
+
+type FieldErrors = Partial<Record<FieldKey, string>>;
+
+type Confirmation =
+  | { kind: "submit" }
+  | { kind: "removeItem"; index: number }
+  | { kind: "startAgain" }
+  | null;
 
 interface ItemDraft {
   key: string;
@@ -157,6 +189,7 @@ function isValidQuantity(value: string): boolean {
 
 export default function DonorDonatePage() {
   const t = useT();
+  const toast = useToast();
   const { user } = useAuth();
   const draftKey = `safeway.donor.donationDraft.${user?.userId ?? "anonymous"}`;
   const [draft, setDraft] = useState<Draft>(blankDraft);
@@ -166,11 +199,15 @@ export default function DonorDonatePage() {
   const [campaignError, setCampaignError] = useState<string | null>(null);
   const [itemForm, setItemForm] = useState<ItemDraft>(blankItem);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [itemError, setItemError] = useState<string | null>(null);
+  const [itemErrors, setItemErrors] = useState<FieldErrors>({});
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState<DonationDto | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation>(null);
   const currencyPrefillRef = useRef<string | null>(null);
+  const wizardRef = useRef<HTMLElement | null>(null);
+  const itemBuilderRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const loaded = readDraft(draftKey);
@@ -195,12 +232,13 @@ export default function DonorDonatePage() {
     }
   }, [draft, draftKey, ready, saved]);
 
-  useEffect(() => {
-    let active = true;
-    setCampaignState("loading");
-    getDonorCampaigns(1, 50)
-      .then((result) => {
-        if (!active) return;
+  const loadCampaigns = useCallback(
+    async (isActive?: () => boolean) => {
+      setCampaignState("loading");
+      setCampaignError(null);
+      try {
+        const result = await getDonorCampaigns(1, 50);
+        if (isActive && !isActive()) return;
         setCampaigns(result.items);
         const prefillId = currencyPrefillRef.current;
         if (prefillId) {
@@ -227,17 +265,24 @@ export default function DonorDonatePage() {
           });
         }
         setCampaignState("ready");
-        setCampaignError(null);
-      })
-      .catch((cause) => {
-        if (!active) return;
+      } catch (cause) {
+        if (isActive && !isActive()) return;
+        const message = localizedErrorMessage(cause, t);
         setCampaignState("error");
-        setCampaignError(localizedErrorMessage(cause, t));
-      });
+        setCampaignError(message);
+        toast.error(message);
+      }
+    },
+    [t, toast]
+  );
+
+  useEffect(() => {
+    let active = true;
+    void loadCampaigns(() => active);
     return () => {
       active = false;
     };
-  }, [t]);
+  }, [loadCampaigns]);
 
   const visibleCampaigns = useMemo(
     () => campaigns.filter((campaign) => campaign.currency.toUpperCase() === draft.currency),
@@ -246,19 +291,61 @@ export default function DonorDonatePage() {
 
   const selectedCampaign = campaigns.find((campaign) => campaign.id === draft.campaignId) ?? null;
 
-  function updateDraft<K extends keyof Draft>(field: K, value: Draft[K]) {
+  function clearFieldError(key: FieldKey) {
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setFormError(null);
+  }
+
+  function updateDraft<K extends keyof Draft>(
+    field: K,
+    value: Draft[K],
+    errorKey?: FieldKey
+  ) {
     setDraft((current) => ({
       ...current,
       [field]: value,
       idempotencyKey: newIdempotencyKey()
     }));
-    setFormError(null);
+    clearFieldError(errorKey ?? (field as FieldKey));
+  }
+
+  function applyErrors(errors: FieldErrors): boolean {
+    setFieldErrors(errors);
+    const hasErrors = Object.keys(errors).length > 0;
+    setFormError(hasErrors ? t("donorX.donate.fixFields") : null);
+    if (hasErrors) {
+      window.requestAnimationFrame(() => {
+        revealSection("donor-wizard-card");
+        focusFirstInvalid(wizardRef.current);
+      });
+    }
+    return !hasErrors;
+  }
+
+  function applyItemErrors(errors: FieldErrors): boolean {
+    setItemErrors(errors);
+    const hasErrors = Object.keys(errors).length > 0;
+    if (hasErrors) {
+      window.requestAnimationFrame(() => {
+        revealSection("donor-item-builder");
+        focusFirstInvalid(itemBuilderRef.current);
+      });
+    }
+    return !hasErrors;
   }
 
   function changeStep(step: number) {
     setDraft((current) => ({ ...current, step: Math.max(0, Math.min(3, step)) }));
+    setFieldErrors({});
     setFormError(null);
-    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    }
   }
 
   function changeCurrency(next: Currency) {
@@ -298,68 +385,88 @@ export default function DonorDonatePage() {
       locationAddress: value?.address ?? "",
       idempotencyKey: newIdempotencyKey()
     }));
-    setFormError(null);
+    clearFieldError("location");
   }
 
   function changeItemField<K extends keyof ItemDraft>(field: K, value: ItemDraft[K]) {
     setItemForm((current) => ({ ...current, [field]: value }));
-    setItemError(null);
+    const key: Partial<Record<keyof ItemDraft, FieldKey>> = {
+      name: "itemName",
+      category: "itemCategory",
+      customCategory: "itemCustomCategory",
+      quantity: "itemQuantity",
+      unit: "itemUnit",
+      customUnit: "itemCustomUnit",
+      condition: "itemCondition",
+      packaging: "itemPackaging",
+      notes: "itemNotes",
+      expiryDate: "itemExpiry"
+    };
+    const errorKey = key[field];
+    if (errorKey) {
+      setItemErrors((current) => {
+        if (!current[errorKey]) return current;
+        const next = { ...current };
+        delete next[errorKey];
+        return next;
+      });
+    }
   }
 
-  function validateItem(item: ItemDraft): string | null {
+  function validateItem(item: ItemDraft): FieldErrors {
+    const errors: FieldErrors = {};
     const name = item.name.trim();
-    if (!name) return t("donorX.validation.itemName");
-    if (name.length > 200) return t("donorX.validation.textTooLong");
-    if (!isValidQuantity(item.quantity)) return t("donorX.validation.quantity");
+    if (!name) errors.itemName = t("donorX.validation.itemName");
+    else if (name.length > 200) errors.itemName = t("donorX.validation.textTooLong");
+    if (!isValidQuantity(item.quantity)) errors.itemQuantity = t("donorX.validation.quantity");
     if (!CATEGORY_VALUES.includes(item.category as (typeof CATEGORY_VALUES)[number])) {
-      return t("donorX.validation.categoryRequired");
+      errors.itemCategory = t("donorX.validation.categoryRequired");
     }
     if (item.category === "Other") {
-      if (!item.customCategory.trim()) return t("donorX.validation.customCategory");
-      if (item.customCategory.length > 80) return t("donorX.validation.textTooLong");
+      if (!item.customCategory.trim()) errors.itemCustomCategory = t("donorX.validation.customCategory");
+      else if (item.customCategory.length > 80) {
+        errors.itemCustomCategory = t("donorX.validation.textTooLong");
+      }
     }
     if (!UNIT_VALUES.includes(item.unit as (typeof UNIT_VALUES)[number])) {
-      return t("donorX.validation.unitRequired");
+      errors.itemUnit = t("donorX.validation.unitRequired");
     }
     if (item.unit === "Other") {
-      if (!item.customUnit.trim()) return t("donorX.validation.customUnit");
-      if (item.customUnit.length > 80) return t("donorX.validation.textTooLong");
+      if (!item.customUnit.trim()) errors.itemCustomUnit = t("donorX.validation.customUnit");
+      else if (item.customUnit.length > 80) errors.itemCustomUnit = t("donorX.validation.textTooLong");
     }
-    if (item.condition.length > 100 || item.notes.length > 500 || item.packaging.length > 200) {
-      return t("donorX.validation.textTooLong");
-    }
+    if (item.condition.length > 100) errors.itemCondition = t("donorX.validation.textTooLong");
+    if (item.packaging.length > 200) errors.itemPackaging = t("donorX.validation.textTooLong");
+    if (item.notes.length > 500) errors.itemNotes = t("donorX.validation.textTooLong");
     if (item.expiryDate && item.expiryDate < utcDateInputValue()) {
-      return t("donorX.validation.expiryPast");
+      errors.itemExpiry = t("donorX.validation.expiryPast");
     }
-    return null;
+    return errors;
   }
 
   function commitItem() {
-    const error = validateItem(itemForm);
-    if (error) {
-      setItemError(error);
-      return;
-    }
+    if (!applyItemErrors(validateItem(itemForm))) return;
     const nextItems = [...draft.items];
     if (editingIndex === null) nextItems.push(itemForm);
     else nextItems[editingIndex] = itemForm;
-    updateDraft("items", nextItems);
+    updateDraft("items", nextItems, "items");
     setItemForm(blankItem());
     setEditingIndex(null);
-    setItemError(null);
+    setItemErrors({});
   }
 
   function editItem(index: number) {
     setItemForm({ ...draft.items[index] });
     setEditingIndex(index);
-    setItemError(null);
-    if (typeof window !== "undefined") window.scrollTo({ top: 260, behavior: "smooth" });
+    setItemErrors({});
+    window.requestAnimationFrame(() => revealSection("donor-item-builder"));
   }
 
-  function removeItem(index: number) {
+  function performRemoveItem(index: number) {
     updateDraft(
       "items",
-      draft.items.filter((_, itemIndex) => itemIndex !== index)
+      draft.items.filter((_, itemIndex) => itemIndex !== index),
+      "items"
     );
     if (editingIndex === index) {
       setItemForm(blankItem());
@@ -367,44 +474,50 @@ export default function DonorDonatePage() {
     } else if (editingIndex !== null && editingIndex > index) {
       setEditingIndex(editingIndex - 1);
     }
-    setItemError(null);
+    setItemErrors({});
   }
 
-  function validateStep(step: number): string | null {
+  function validateStep(step: number): FieldErrors {
+    const errors: FieldErrors = {};
     if (step === 0) {
-      return draft.type ? null : t("donorX.validation.selectDonationType");
+      if (!draft.type) errors.type = t("donorX.validation.selectDonationType");
+      return errors;
     }
 
     if (step === 1) {
-      if (!isSupportedCurrency(draft.currency)) return t("donorX.validation.currencyCode");
+      if (!isSupportedCurrency(draft.currency)) errors.campaign = t("donorX.validation.currencyCode");
       if (draft.type === "Monetary") {
         const amount = decimalValue(draft.amount);
-        if (amount === null) return t("donorX.validation.invalidAmount");
-        if (amount <= 0) return t("donorX.validation.positiveAmount");
-        if (draft.notes.length > 1000) return t("donorX.validation.textTooLong");
+        if (amount === null) errors.amount = t("donorX.validation.invalidAmount");
+        else if (amount <= 0) errors.amount = t("donorX.validation.positiveAmount");
+        if (draft.notes.length > 1000) errors.notes = t("donorX.validation.textTooLong");
       } else {
-        if (draft.items.length === 0) return t("donorX.validation.atLeastOneItem");
+        if (draft.items.length === 0) errors.items = t("donorX.validation.atLeastOneItem");
         const estimateText = draft.estimatedValue.trim();
         if (estimateText) {
           const estimate = Number(estimateText);
           if (!Number.isFinite(estimate) || estimate < 0) {
-            return t("donorX.validation.invalidEstimatedValue");
+            errors.estimatedValue = t("donorX.validation.invalidEstimatedValue");
           }
         }
       }
-      return null;
+      return errors;
     }
 
-    if (step === 2) {
-      if (
-        (draft.lat === null) !== (draft.lng === null) ||
-        ((draft.lat !== null || draft.lng !== null) && !hasValidPoint(draft.lat, draft.lng))
-      ) {
-        return t("donorX.validation.locationInvalid");
-      }
-      return null;
+    if (step === 2 && (
+      (draft.lat === null) !== (draft.lng === null) ||
+      ((draft.lat !== null || draft.lng !== null) && !hasValidPoint(draft.lat, draft.lng))
+    )) {
+      errors.location = t("donorX.validation.locationInvalid");
     }
+    return errors;
+  }
 
+  function validateThrough(step: number): { step: number; errors: FieldErrors } | null {
+    for (let index = 0; index <= step; index += 1) {
+      const errors = validateStep(index);
+      if (Object.keys(errors).length > 0) return { step: index, errors };
+    }
     return null;
   }
 
@@ -452,52 +565,102 @@ export default function DonorDonatePage() {
     return input;
   }
 
-  async function submitDonation() {
-    if (!draft.type) {
-      changeStep(0);
-      setFormError(t("donorX.validation.selectDonationType"));
+  function goNext() {
+    const invalid = validateThrough(draft.step);
+    if (invalid) {
+      changeStep(invalid.step);
+      applyErrors(invalid.errors);
       return;
     }
-    for (let index = 0; index < 3; index += 1) {
-      const error = validateStep(index);
-      if (error) {
-        changeStep(index);
-        setFormError(error);
-        return;
-      }
-    }
+    changeStep(draft.step + 1);
+  }
 
+  function requestSubmit() {
+    const invalid = validateThrough(2);
+    if (invalid) {
+      changeStep(invalid.step);
+      applyErrors(invalid.errors);
+      return;
+    }
+    setConfirmation({ kind: "submit" });
+  }
+
+  async function submitDonation() {
+    if (submitting) return;
     setSubmitting(true);
     setFormError(null);
     try {
       const result = await recordDonation(buildInput());
       setSaved(result);
+      toast.success(t("donorX.donate.successTitle"));
       try {
         window.sessionStorage.removeItem(draftKey);
       } catch {
         // Ignore storage failures after a successful recording.
       }
     } catch (cause) {
-      setFormError(localizeDonationError(cause, t));
+      const message = localizeDonationError(cause, t);
+      setFormError(message);
+      toast.error(message);
     } finally {
       setSubmitting(false);
+      setConfirmation(null);
     }
   }
 
-  function startAgain() {
-    const next = blankDraft();
-    setDraft(next);
+  function performStartAgain() {
+    setDraft(blankDraft());
     setSaved(null);
     setItemForm(blankItem());
     setEditingIndex(null);
+    setFieldErrors({});
+    setItemErrors({});
     setFormError(null);
-    setItemError(null);
     try {
       window.sessionStorage.removeItem(draftKey);
     } catch {
       // Ignore storage failures.
     }
   }
+
+  function applyConfirmation() {
+    if (!confirmation) return;
+    if (confirmation.kind === "submit") {
+      void submitDonation();
+      return;
+    }
+    if (confirmation.kind === "removeItem") {
+      performRemoveItem(confirmation.index);
+    } else {
+      performStartAgain();
+    }
+    setConfirmation(null);
+  }
+
+  const confirmationCopy = useMemo(() => {
+    if (!confirmation) return null;
+    if (confirmation.kind === "submit") {
+      return {
+        title: t("donorX.donate.confirmSubmitTitle"),
+        message: t("donorX.donate.confirmSubmitBody"),
+        confirmLabel: t("donorX.shared.submit")
+      };
+    }
+    if (confirmation.kind === "removeItem") {
+      return {
+        title: t("donorX.donate.removeItemTitle"),
+        message: t("donorX.donate.removeItemBody", {
+          name: draft.items[confirmation.index]?.name ?? t("donorX.shared.notProvided")
+        }),
+        confirmLabel: t("donorX.shared.remove")
+      };
+    }
+    return {
+      title: t("donorX.donate.startAnotherTitle"),
+      message: t("donorX.donate.startAnotherBody"),
+      confirmLabel: t("donorX.donate.startAnother")
+    };
+  }, [confirmation, draft.items, t]);
 
   return (
     <DonorPage
@@ -540,7 +703,11 @@ export default function DonorDonatePage() {
             <Link className="btn btn-outline" href="/portal/donor">
               {t("donorX.donate.backPortal")} <Icon name="arrow" size={16} />
             </Link>
-            <button className="btn btn-outline" type="button" onClick={startAgain}>
+            <button
+              className="btn btn-outline"
+              type="button"
+              onClick={() => setConfirmation({ kind: "startAgain" })}
+            >
               {t("donorX.donate.startAnother")}
             </button>
           </div>
@@ -580,19 +747,31 @@ export default function DonorDonatePage() {
 
           {formError ? <PortalNotice tone="error">{formError}</PortalNotice> : null}
 
-          <section className="donor-wizard-card" aria-labelledby="donor-step-heading">
+          <section
+            id="donor-wizard-card"
+            ref={wizardRef}
+            className="donor-wizard-card"
+            aria-labelledby="donor-step-heading"
+          >
             {draft.step === 0 ? (
               <>
                 <header className="donor-step-head">
                   <h2 id="donor-step-heading">{t("donorX.donate.typeTitle")}</h2>
                   <p>{t("donorX.donate.typeDescription")}</p>
                 </header>
-                <div className="donor-choice-grid">
+                <div
+                  id="donor-type-group"
+                  className="donor-choice-grid"
+                  tabIndex={-1}
+                  aria-invalid={Boolean(fieldErrors.type)}
+                  data-invalid={Boolean(fieldErrors.type) || undefined}
+                  aria-describedby={fieldErrors.type ? "donor-type-error" : undefined}
+                >
                   <button
                     type="button"
                     className={`donor-choice${draft.type === "Monetary" ? " is-selected" : ""}`}
                     aria-pressed={draft.type === "Monetary"}
-                    onClick={() => updateDraft("type", "Monetary")}
+                    onClick={() => updateDraft("type", "Monetary", "type")}
                   >
                     <span className="donor-choice__icon donor-choice__icon--green" aria-hidden="true">
                       <Icon name="heart" size={24} />
@@ -611,7 +790,7 @@ export default function DonorDonatePage() {
                     type="button"
                     className={`donor-choice${draft.type === "Material" ? " is-selected" : ""}`}
                     aria-pressed={draft.type === "Material"}
-                    onClick={() => updateDraft("type", "Material")}
+                    onClick={() => updateDraft("type", "Material", "type")}
                   >
                     <span className="donor-choice__icon donor-choice__icon--blue" aria-hidden="true">
                       <Icon name="box" size={24} />
@@ -626,6 +805,11 @@ export default function DonorDonatePage() {
                       </span>
                     ) : null}
                   </button>
+                  {fieldErrors.type ? (
+                    <span className="donor-field__error donor-choice-grid__error" id="donor-type-error" role="alert">
+                      {fieldErrors.type}
+                    </span>
+                  ) : null}
                 </div>
               </>
             ) : null}
@@ -683,8 +867,15 @@ export default function DonorDonatePage() {
                         inputMode="decimal"
                         value={draft.amount}
                         placeholder={t("donorX.donate.amountPlaceholder")}
-                        onChange={(event) => updateDraft("amount", event.target.value)}
+                        aria-invalid={Boolean(fieldErrors.amount)}
+                        aria-describedby={fieldErrors.amount ? "donor-amount-error" : undefined}
+                        onChange={(event) => updateDraft("amount", event.target.value, "amount")}
                       />
+                      {fieldErrors.amount ? (
+                        <span className="donor-field__error" id="donor-amount-error" role="alert">
+                          {fieldErrors.amount}
+                        </span>
+                      ) : null}
                     </div>
 
                     <div className="donor-field donor-field--wide">
@@ -721,8 +912,15 @@ export default function DonorDonatePage() {
                         maxLength={1000}
                         value={draft.notes}
                         placeholder={t("donorX.donate.notesPlaceholder")}
-                        onChange={(event) => updateDraft("notes", event.target.value)}
+                        aria-invalid={Boolean(fieldErrors.notes)}
+                        aria-describedby={fieldErrors.notes ? "donor-notes-error" : undefined}
+                        onChange={(event) => updateDraft("notes", event.target.value, "notes")}
                       />
+                      {fieldErrors.notes ? (
+                        <span className="donor-field__error" id="donor-notes-error" role="alert">
+                          {fieldErrors.notes}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 ) : (
@@ -752,8 +950,20 @@ export default function DonorDonatePage() {
                           inputMode="decimal"
                           value={draft.estimatedValue}
                           placeholder={t("donorX.donate.estimatedPlaceholder")}
-                          onChange={(event) => updateDraft("estimatedValue", event.target.value)}
+                          aria-invalid={Boolean(fieldErrors.estimatedValue)}
+                          aria-describedby={fieldErrors.estimatedValue
+                            ? "donor-estimated-error donor-estimated-hint"
+                            : "donor-estimated-hint"}
+                          onChange={(event) => updateDraft("estimatedValue", event.target.value, "estimatedValue")}
                         />
+                        <span className="donor-field__hint" id="donor-estimated-hint">
+                          {t("donorX.donate.estimatedNotPayment")}
+                        </span>
+                        {fieldErrors.estimatedValue ? (
+                          <span className="donor-field__error" id="donor-estimated-error" role="alert">
+                            {fieldErrors.estimatedValue}
+                          </span>
+                        ) : null}
                       </div>
                       <div className="donor-field donor-field--wide">
                         <label htmlFor="donor-material-campaign">{t("donorX.donate.campaignLabel")}</label>
@@ -762,6 +972,8 @@ export default function DonorDonatePage() {
                           value={draft.campaignId}
                           onChange={(event) => changeCampaign(event.target.value)}
                           disabled={campaignState === "loading"}
+                          aria-invalid={Boolean(fieldErrors.campaign)}
+                          aria-describedby={fieldErrors.campaign ? "donor-campaign-error" : undefined}
                         >
                           <option value="">{t("donorX.donate.campaignNone")}</option>
                           {visibleCampaigns.map((campaign) => (
@@ -774,18 +986,38 @@ export default function DonorDonatePage() {
                           <span className="donor-field__hint">{t("donorX.needs.loadingBody")}</span>
                         ) : null}
                         {campaignState === "error" ? (
-                          <span className="donor-field__error" role="alert">{campaignError}</span>
+                          <span className="donor-field__error" role="alert">
+                            {t("donorX.donate.campaignUnavailable")} {campaignError}
+                          </span>
                         ) : null}
                         {selectedCampaign && selectedCampaign.currency.toUpperCase() !== draft.currency ? (
                           <span className="donor-field__error" role="alert">{t("donorX.donate.campaignCurrencyMismatch")}</span>
                         ) : null}
+                        {fieldErrors.campaign ? (
+                          <span className="donor-field__error" id="donor-campaign-error" role="alert">
+                            {fieldErrors.campaign}
+                          </span>
+                        ) : null}
+                        <RefreshButton
+                          className="donor-field__refresh"
+                          onRefresh={() => loadCampaigns()}
+                          label={t("donorX.shared.refresh")}
+                          refreshingLabel={t("common.refreshing")}
+                        />
                       </div>
                     </div>
 
-                    <div className="donor-item-builder">
-                      <h3>{t("donorX.donate.itemsTitle")}</h3>
+                    <section
+                      id="donor-item-builder"
+                      ref={itemBuilderRef}
+                      className="donor-item-builder"
+                      aria-labelledby="donor-item-builder-heading"
+                    >
+                      <h3 id="donor-item-builder-heading">{t("donorX.donate.itemsTitle")}</h3>
                       <p>{t("donorX.donate.itemsDescription")}</p>
-                      {itemError ? <PortalNotice tone="error">{itemError}</PortalNotice> : null}
+                      {Object.keys(itemErrors).length > 0 ? (
+                        <PortalNotice tone="error">{t("donorX.donate.fixFields")}</PortalNotice>
+                      ) : null}
                       <div className="donor-form-grid">
                         <div className="donor-field donor-field--wide">
                           <label htmlFor="donor-item-name">{t("donorX.donate.itemNameLabel")}</label>
@@ -794,14 +1026,23 @@ export default function DonorDonatePage() {
                             maxLength={200}
                             value={itemForm.name}
                             placeholder={t("donorX.donate.itemNamePlaceholder")}
+                            aria-invalid={Boolean(itemErrors.itemName)}
+                            aria-describedby={itemErrors.itemName ? "donor-item-name-error" : undefined}
                             onChange={(event) => changeItemField("name", event.target.value)}
                           />
+                          {itemErrors.itemName ? (
+                            <span className="donor-field__error" id="donor-item-name-error" role="alert">
+                              {itemErrors.itemName}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="donor-field">
                           <label htmlFor="donor-item-category">{t("donorX.donate.categoryLabel")}</label>
                           <select
                             id="donor-item-category"
                             value={itemForm.category}
+                            aria-invalid={Boolean(itemErrors.itemCategory)}
+                            aria-describedby={itemErrors.itemCategory ? "donor-item-category-error" : undefined}
                             onChange={(event) => changeItemField("category", event.target.value)}
                           >
                             <option value="">—</option>
@@ -809,6 +1050,11 @@ export default function DonorDonatePage() {
                               <option value={option.value} key={option.value}>{t(option.labelKey)}</option>
                             ))}
                           </select>
+                          {itemErrors.itemCategory ? (
+                            <span className="donor-field__error" id="donor-item-category-error" role="alert">
+                              {itemErrors.itemCategory}
+                            </span>
+                          ) : null}
                         </div>
                         {itemForm.category === "Other" ? (
                           <div className="donor-field">
@@ -820,8 +1066,15 @@ export default function DonorDonatePage() {
                               maxLength={80}
                               value={itemForm.customCategory}
                               placeholder={t("donorX.donate.customCategoryPlaceholder")}
+                              aria-invalid={Boolean(itemErrors.itemCustomCategory)}
+                              aria-describedby={itemErrors.itemCustomCategory ? "donor-item-custom-category-error" : undefined}
                               onChange={(event) => changeItemField("customCategory", event.target.value)}
                             />
+                            {itemErrors.itemCustomCategory ? (
+                              <span className="donor-field__error" id="donor-item-custom-category-error" role="alert">
+                                {itemErrors.itemCustomCategory}
+                              </span>
+                            ) : null}
                           </div>
                         ) : null}
                         <div className="donor-field">
@@ -833,14 +1086,23 @@ export default function DonorDonatePage() {
                             step="1"
                             inputMode="numeric"
                             value={itemForm.quantity}
+                            aria-invalid={Boolean(itemErrors.itemQuantity)}
+                            aria-describedby={itemErrors.itemQuantity ? "donor-item-quantity-error" : undefined}
                             onChange={(event) => changeItemField("quantity", event.target.value)}
                           />
+                          {itemErrors.itemQuantity ? (
+                            <span className="donor-field__error" id="donor-item-quantity-error" role="alert">
+                              {itemErrors.itemQuantity}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="donor-field">
                           <label htmlFor="donor-item-unit">{t("donorX.donate.unitLabel")}</label>
                           <select
                             id="donor-item-unit"
                             value={itemForm.unit}
+                            aria-invalid={Boolean(itemErrors.itemUnit)}
+                            aria-describedby={itemErrors.itemUnit ? "donor-item-unit-error" : undefined}
                             onChange={(event) => changeItemField("unit", event.target.value)}
                           >
                             <option value="">—</option>
@@ -848,6 +1110,11 @@ export default function DonorDonatePage() {
                               <option value={option.value} key={option.value}>{t(option.labelKey)}</option>
                             ))}
                           </select>
+                          {itemErrors.itemUnit ? (
+                            <span className="donor-field__error" id="donor-item-unit-error" role="alert">
+                              {itemErrors.itemUnit}
+                            </span>
+                          ) : null}
                         </div>
                         {itemForm.unit === "Other" ? (
                           <div className="donor-field">
@@ -857,8 +1124,15 @@ export default function DonorDonatePage() {
                               maxLength={80}
                               value={itemForm.customUnit}
                               placeholder={t("donorX.donate.customUnitPlaceholder")}
+                              aria-invalid={Boolean(itemErrors.itemCustomUnit)}
+                              aria-describedby={itemErrors.itemCustomUnit ? "donor-item-custom-unit-error" : undefined}
                               onChange={(event) => changeItemField("customUnit", event.target.value)}
                             />
+                            {itemErrors.itemCustomUnit ? (
+                              <span className="donor-field__error" id="donor-item-custom-unit-error" role="alert">
+                                {itemErrors.itemCustomUnit}
+                              </span>
+                            ) : null}
                           </div>
                         ) : null}
                         <div className="donor-field donor-field--wide">
@@ -868,8 +1142,15 @@ export default function DonorDonatePage() {
                             maxLength={100}
                             value={itemForm.condition}
                             placeholder={t("donorX.donate.conditionPlaceholder")}
+                            aria-invalid={Boolean(itemErrors.itemCondition)}
+                            aria-describedby={itemErrors.itemCondition ? "donor-item-condition-error" : undefined}
                             onChange={(event) => changeItemField("condition", event.target.value)}
                           />
+                          {itemErrors.itemCondition ? (
+                            <span className="donor-field__error" id="donor-item-condition-error" role="alert">
+                              {itemErrors.itemCondition}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="donor-field">
                           <label htmlFor="donor-item-expiry">{t("donorX.donate.expiryLabel")}</label>
@@ -878,8 +1159,15 @@ export default function DonorDonatePage() {
                             type="date"
                             min={utcDateInputValue()}
                             value={itemForm.expiryDate}
+                            aria-invalid={Boolean(itemErrors.itemExpiry)}
+                            aria-describedby={itemErrors.itemExpiry ? "donor-item-expiry-error" : undefined}
                             onChange={(event) => changeItemField("expiryDate", event.target.value)}
                           />
+                          {itemErrors.itemExpiry ? (
+                            <span className="donor-field__error" id="donor-item-expiry-error" role="alert">
+                              {itemErrors.itemExpiry}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="donor-field">
                           <label htmlFor="donor-item-packaging">{t("donorX.donate.packagingLabel")}</label>
@@ -888,8 +1176,15 @@ export default function DonorDonatePage() {
                             maxLength={200}
                             value={itemForm.packaging}
                             placeholder={t("donorX.donate.packagingPlaceholder")}
+                            aria-invalid={Boolean(itemErrors.itemPackaging)}
+                            aria-describedby={itemErrors.itemPackaging ? "donor-item-packaging-error" : undefined}
                             onChange={(event) => changeItemField("packaging", event.target.value)}
                           />
+                          {itemErrors.itemPackaging ? (
+                            <span className="donor-field__error" id="donor-item-packaging-error" role="alert">
+                              {itemErrors.itemPackaging}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="donor-field donor-field--wide">
                           <label htmlFor="donor-item-notes">{t("donorX.donate.itemNotesLabel")}</label>
@@ -899,8 +1194,15 @@ export default function DonorDonatePage() {
                             maxLength={500}
                             value={itemForm.notes}
                             placeholder={t("donorX.donate.itemNotesPlaceholder")}
+                            aria-invalid={Boolean(itemErrors.itemNotes)}
+                            aria-describedby={itemErrors.itemNotes ? "donor-item-notes-error" : undefined}
                             onChange={(event) => changeItemField("notes", event.target.value)}
                           />
+                          {itemErrors.itemNotes ? (
+                            <span className="donor-field__error" id="donor-item-notes-error" role="alert">
+                              {itemErrors.itemNotes}
+                            </span>
+                          ) : null}
                         </div>
                       </div>
                       <div className="donor-item-builder__actions">
@@ -917,7 +1219,7 @@ export default function DonorDonatePage() {
                             onClick={() => {
                               setItemForm(blankItem());
                               setEditingIndex(null);
-                              setItemError(null);
+                              setItemErrors({});
                             }}
                           >
                             {t("donorX.donate.cancelEdit")}
@@ -925,7 +1227,12 @@ export default function DonorDonatePage() {
                         ) : null}
                       </div>
 
-                      <h4>{t("donorX.donate.itemSummary")}</h4>
+                      <h4 id="donor-item-summary-heading">{t("donorX.donate.itemSummary")}</h4>
+                      {fieldErrors.items ? (
+                        <span className="donor-field__error" id="donor-items-error" role="alert">
+                          {fieldErrors.items}
+                        </span>
+                      ) : null}
                       {draft.items.length === 0 ? (
                         <p className="donor-muted">{t("donorX.donate.noItems")}</p>
                       ) : (
@@ -957,7 +1264,7 @@ export default function DonorDonatePage() {
                                   className="donor-icon-button donor-icon-button--danger"
                                   type="button"
                                   aria-label={`${t("donorX.donate.removeItem")}: ${item.name}`}
-                                  onClick={() => removeItem(index)}
+                                  onClick={() => setConfirmation({ kind: "removeItem", index })}
                                 >
                                   <Icon name="close" size={16} />
                                 </button>
@@ -975,10 +1282,10 @@ export default function DonorDonatePage() {
                           <li>{t("donorX.donate.guidanceThree")}</li>
                         </ul>
                       </aside>
-                    </div>
+                    </section>
                   </>
                 )}
-                <PortalNotice>{t("donorX.shared.noPayment")}</PortalNotice>
+                <PortalNotice tone="info">{t("donorX.shared.noPayment")}</PortalNotice>
               </>
             ) : null}
 
@@ -989,15 +1296,30 @@ export default function DonorDonatePage() {
                   <p>{t("donorX.donate.locationDescription")}</p>
                 </header>
                 {draft.type === "Monetary" ? (
-                  <PortalNotice>{t("donorX.donate.locationOptional")}</PortalNotice>
+                  <PortalNotice tone="info">{t("donorX.donate.locationOptional")}</PortalNotice>
+                ) : (
+                  <PortalNotice tone="info">{t("donorX.donate.materialLocationOptional")}</PortalNotice>
+                )}
+                <div
+                  id="donor-location-group"
+                  tabIndex={-1}
+                  aria-invalid={Boolean(fieldErrors.location)}
+                  data-invalid={Boolean(fieldErrors.location) || undefined}
+                  aria-describedby={fieldErrors.location ? "donor-location-error" : undefined}
+                >
+                  <DonationLocationPicker
+                    lat={draft.lat}
+                    lng={draft.lng}
+                    label={draft.locationLabel}
+                    address={draft.locationAddress}
+                    onChange={changeLocation}
+                  />
+                </div>
+                {fieldErrors.location ? (
+                  <span className="donor-field__error" id="donor-location-error" role="alert">
+                    {fieldErrors.location}
+                  </span>
                 ) : null}
-                <DonationLocationPicker
-                  lat={draft.lat}
-                  lng={draft.lng}
-                  label={draft.locationLabel}
-                  address={draft.locationAddress}
-                  onChange={changeLocation}
-                />
                 {draft.type === "Material" ? (
                   <div className="donor-delivery">
                     <div className="donor-field donor-field--wide">
@@ -1014,7 +1336,7 @@ export default function DonorDonatePage() {
                       </select>
                     </div>
                     {draft.deliveryMethod === "Request collection" ? (
-                      <PortalNotice tone="error">{t("donorX.donate.pickupNote")}</PortalNotice>
+                      <PortalNotice tone="info">{t("donorX.donate.pickupNote")}</PortalNotice>
                     ) : null}
                     <aside className="donor-guidance" aria-labelledby="donor-centres-heading">
                       <h4 id="donor-centres-heading">{t("donorX.donate.centresTitle")}</h4>
@@ -1071,6 +1393,15 @@ export default function DonorDonatePage() {
                       </button>
                     </div>
                   )}
+                  {draft.type === "Material" && draft.estimatedValue.trim() ? (
+                    <div>
+                      <dt>{t("donorX.donate.reviewEstimated")}</dt>
+                      <dd>{formatMoney(Number(draft.estimatedValue), draft.currency)}</dd>
+                      <button type="button" onClick={() => changeStep(1)}>
+                        {t("donorX.donate.editStep")} <Icon name="arrow" size={14} />
+                      </button>
+                    </div>
+                  ) : null}
                   <div>
                     <dt>{t("donorX.donate.reviewCampaign")}</dt>
                     <dd>
@@ -1131,11 +1462,7 @@ export default function DonorDonatePage() {
               <button
                 className="btn btn-primary"
                 type="button"
-                onClick={() => {
-                  const error = validateStep(draft.step);
-                  if (error) setFormError(error);
-                  else changeStep(draft.step + 1);
-                }}
+                onClick={goNext}
               >
                 {t("donorX.shared.continue")} <Icon name="arrow" size={16} />
               </button>
@@ -1143,7 +1470,7 @@ export default function DonorDonatePage() {
               <button
                 className="btn btn-primary"
                 type="button"
-                onClick={() => void submitDonation()}
+                onClick={requestSubmit}
                 disabled={submitting}
                 aria-busy={submitting}
               >
@@ -1154,6 +1481,20 @@ export default function DonorDonatePage() {
           </div>
         </>
       )}
+
+      {confirmation && confirmationCopy ? (
+        <ConfirmDialog
+          title={confirmationCopy.title}
+          message={confirmationCopy.message}
+          confirmLabel={confirmationCopy.confirmLabel}
+          tone={confirmation.kind === "removeItem" ? "danger" : "primary"}
+          busy={confirmation.kind === "submit" && submitting}
+          onConfirm={applyConfirmation}
+          onCancel={() => {
+            if (!submitting) setConfirmation(null);
+          }}
+        />
+      ) : null}
     </DonorPage>
   );
 }

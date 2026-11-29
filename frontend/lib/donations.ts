@@ -164,6 +164,14 @@ export interface DonationReportDto {
   campaigns: CampaignReportLineDto[];
 }
 
+/** Returns a clamped whole-number campaign percentage, or null when unavailable. */
+export function formatProgressPercent(value: number | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.max(0, Math.min(100, Math.round(parsed)));
+}
+
 /** Formats an amount without assuming the currency code is in the runtime's ICU data. */
 export function formatMoney(value: number | null | undefined, currency: string): string {
   if (value === null || value === undefined) {

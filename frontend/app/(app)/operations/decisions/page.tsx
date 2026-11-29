@@ -2,34 +2,42 @@
 
 import Link from "next/link";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AuthGuard } from "@/components/AuthGuard";
 import { Icon } from "@/components/safeway/Icon";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
+import { useToast } from "@/components/ToastProvider";
 import {
   Badge,
   Button,
   Input,
   ServerTable,
   Skeleton,
-  Toast,
   type Column
 } from "@/components/ui";
 import { formatDate } from "@/lib/admin";
+import { focusFirstInvalid } from "@/lib/form-feedback";
 
 import {
   DecisionOutcomes,
   getDecisionReviews,
+  type DecisionOutcome,
   type ReviewEntryDto
 } from "@/lib/decisions";
 import type { CmsPagedResult } from "@/lib/admin";
 import { StaffRoles } from "@/lib/roles";
 import { useT } from "@/lib/i18n";
 
-type Notice = { message: string; tone: "error" | "success" } | null;
-
 const guidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const pageSize = 20;
+
+const outcomeLabels: Record<DecisionOutcome, string> = {
+  Approved: "operations.decisions.outcomeApproved",
+  Modified: "operations.decisions.outcomeModified",
+  Rejected: "operations.decisions.outcomeRejected",
+  Deferred: "operations.decisions.outcomeDeferred"
+};
 
 function isGuid(value: string): boolean {
   return guidPattern.test(value.trim());
@@ -53,24 +61,15 @@ function JsonSnippet({ value, label }: { value?: string | null; label: string })
   return (
     <details>
       <summary>{label}</summary>
-      <pre
-        style={{
-          whiteSpace: "pre-wrap",
-          overflowWrap: "anywhere",
-          fontSize: 11,
-          padding: 10,
-          background: "#f5f8fa",
-          border: "1px solid var(--line)"
-        }}
-      >
-        {value}
-      </pre>
+      <pre className="json-pre">{value}</pre>
     </details>
   );
 }
 
 export default function DecisionsReviewPage() {
   const t = useT();
+  const toast = useToast();
+  const formRef = useRef<HTMLFormElement>(null);
   const [crisisInput, setCrisisInput] = useState("");
   const [crisisId, setCrisisId] = useState("");
   const [fromInput, setFromInput] = useState("");
@@ -81,14 +80,13 @@ export default function DecisionsReviewPage() {
     to: "",
     outcome: ""
   });
+  const [fieldErrors, setFieldErrors] = useState({ crisisId: "", dateRange: "" });
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<CmsPagedResult<ReviewEntryDto> | null>(null);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState<Notice>(null);
 
-  const load = useCallback(async () => {
+  const loadReviews = useCallback(async () => {
     setLoading(true);
-    setNotice(null);
 
     try {
       setResult(
@@ -101,22 +99,33 @@ export default function DecisionsReviewPage() {
           outcome: filters.outcome || undefined
         })
       );
-    } catch (error) {
-      setNotice({ message: localizedErrorMessage(error, t), tone: "error" });
     } finally {
       setLoading(false);
     }
   }, [crisisId, filters, page]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadReviews().catch((error) => {
+      toast.error(localizedErrorMessage(error, t));
+    });
+  }, [loadReviews, t, toast]);
 
   function applyFilter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (crisisInput.trim() && !isGuid(crisisInput)) {
-      setNotice({ message: t("operations.decisions.errCrisisId"), tone: "error" });
+    const crisisError = crisisInput.trim() && !isGuid(crisisInput)
+      ? t("operations.decisions.errCrisisId")
+      : "";
+    const dateError =
+      fromInput.trim() && toInput.trim() && fromInput.trim() > toInput.trim()
+        ? t("operations.decisions.errDateRange")
+        : "";
+
+    setFieldErrors({ crisisId: crisisError, dateRange: dateError });
+
+    if (crisisError || dateError) {
+      toast.error(crisisError || dateError);
+      window.requestAnimationFrame(() => focusFirstInvalid(formRef.current));
       return;
     }
 
@@ -125,13 +134,7 @@ export default function DecisionsReviewPage() {
     const nextTo = toInput.trim();
     const nextOutcome = outcomeInput;
 
-    if (nextFrom && nextTo && nextFrom > nextTo) {
-      setNotice({ message: t("operations.decisions.errDateRange"), tone: "error" });
-      return;
-    }
-
     setPage(1);
-    setNotice(null);
 
     const unchanged =
       nextCrisisId === crisisId &&
@@ -140,7 +143,9 @@ export default function DecisionsReviewPage() {
       nextOutcome === filters.outcome;
 
     if (unchanged) {
-      void load();
+      void loadReviews().catch((error) => {
+        toast.error(localizedErrorMessage(error, t));
+      });
       return;
     }
 
@@ -148,29 +153,11 @@ export default function DecisionsReviewPage() {
     setFilters({ from: nextFrom, to: nextTo, outcome: nextOutcome });
   }
 
-  // The date/outcome bounds are sent to the review feed. Older feeds ignore
-  // them, so narrow the returned page as well until the route adopts them.
-  const visibleRows = (result?.items ?? []).filter((entry) => {
-    if (filters.outcome && entry.outcome !== filters.outcome) {
-      return false;
-    }
-
-    if (!filters.from && !filters.to) {
-      return true;
-    }
-
-    const decidedAt = entry.decidedAt ? Date.parse(entry.decidedAt) : Number.NaN;
-
-    if (filters.from && (!Number.isFinite(decidedAt) || decidedAt < Date.parse(toUtcBound(filters.from, false)))) {
-      return false;
-    }
-
-    if (filters.to && (!Number.isFinite(decidedAt) || decidedAt > Date.parse(toUtcBound(filters.to, true)))) {
-      return false;
-    }
-
-    return true;
-  });
+  function humanOutcomeLabel(value?: string | null): string {
+    if (!value) return t("operations.decisions.awaitingDecision");
+    const key = outcomeLabels[value as DecisionOutcome];
+    return key ? t(key) : t("operations.decisions.outcomeUnknown", { value });
+  }
 
   const columns: Column<ReviewEntryDto>[] = [
     {
@@ -205,11 +192,7 @@ export default function DecisionsReviewPage() {
       header: t("operations.decisions.colHumanOutcome"),
       render: (entry) => (
         <div className="actions">
-          {entry.outcome ? (
-            <Badge>{entry.outcome}</Badge>
-          ) : (
-            <Badge>{t("operations.decisions.awaitingDecision")}</Badge>
-          )}
+          <Badge>{humanOutcomeLabel(entry.outcome)}</Badge>
           <span className={`badge ${entry.isOverride ? "badge--danger" : "badge--muted"}`}>
             {entry.isOverride ? t("operations.decisions.override") : t("operations.decisions.noOverride")}
           </span>
@@ -251,22 +234,15 @@ export default function DecisionsReviewPage() {
         <div>
           <p>{t("operations.decisions.eyebrow")}</p>
           <h1>{t("operations.decisions.title")}</h1>
-          <span>
-            {t("operations.decisions.subtitle")}
-          </span>
+          <span>{t("operations.decisions.subtitle")}</span>
+          <small className="metric__label">{t("operations.decisions.guidanceOnly")}</small>
         </div>
-        <div>
+        <div className="page-header-actions">
           <Link className="btn btn-outline" href="/operations/ai">
             <Icon name="brain" /> {t("operations.shared.recommendationQueue")}
           </Link>
         </div>
       </div>
-
-      <Toast
-        message={notice?.message ?? null}
-        tone={notice?.tone ?? "error"}
-        onDismiss={() => setNotice(null)}
-      />
 
       <section className="ops-card">
         <div className="card-heading">
@@ -274,29 +250,54 @@ export default function DecisionsReviewPage() {
             <h3>{t("operations.shared.decisionHistory")}</h3>
             <p>{t("operations.decisions.historySubtitle")}</p>
           </div>
-          <Button variant="secondary" onClick={() => void load()} disabled={loading}>
-            {t("operations.shared.refresh")}
-          </Button>
+          <RefreshButton
+            onRefresh={loadReviews}
+            label={t("operations.shared.refresh")}
+            disabled={loading}
+          />
         </div>
 
-        <form className="filters" onSubmit={applyFilter} style={{ padding: 20 }}>
+        <form
+          className="filters"
+          onSubmit={applyFilter}
+          style={{ padding: 20 }}
+          ref={formRef}
+          noValidate
+        >
           <Input
             label={t("operations.decisions.crisisIdLabel")}
             placeholder={t("operations.shared.guid")}
             value={crisisInput}
-            onChange={(event) => setCrisisInput(event.target.value)}
+            onChange={(event) => {
+              setCrisisInput(event.target.value);
+              if (fieldErrors.crisisId) {
+                setFieldErrors((current) => ({ ...current, crisisId: "" }));
+              }
+            }}
+            error={fieldErrors.crisisId}
           />
           <Input
             label={t("operations.decisions.fromDate")}
             type="date"
             value={fromInput}
-            onChange={(event) => setFromInput(event.target.value)}
+            onChange={(event) => {
+              setFromInput(event.target.value);
+              if (fieldErrors.dateRange) {
+                setFieldErrors((current) => ({ ...current, dateRange: "" }));
+              }
+            }}
           />
           <Input
             label={t("operations.decisions.toDate")}
             type="date"
             value={toInput}
-            onChange={(event) => setToInput(event.target.value)}
+            onChange={(event) => {
+              setToInput(event.target.value);
+              if (fieldErrors.dateRange) {
+                setFieldErrors((current) => ({ ...current, dateRange: "" }));
+              }
+            }}
+            error={fieldErrors.dateRange}
           />
           <label className="field">
             <span className="field__label">{t("operations.decisions.outcomeLabel")}</span>
@@ -308,7 +309,7 @@ export default function DecisionsReviewPage() {
               <option value="">{t("operations.decisions.anyOutcome")}</option>
               {DecisionOutcomes.map((outcome) => (
                 <option key={outcome} value={outcome}>
-                  {outcome}
+                  {humanOutcomeLabel(outcome)}
                 </option>
               ))}
             </select>
@@ -324,10 +325,10 @@ export default function DecisionsReviewPage() {
           ) : (
             <ServerTable
               columns={columns}
-              rows={visibleRows}
+              rows={result?.items ?? []}
               page={result?.page ?? page}
               pageSize={result?.pageSize ?? pageSize}
-              totalCount={result?.total ?? 0}
+              totalCount={result ? result.total : null}
               onPageChange={setPage}
               emptyMessage={t("operations.decisions.empty")}
             />

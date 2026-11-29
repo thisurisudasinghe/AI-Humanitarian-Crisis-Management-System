@@ -51,6 +51,10 @@ public sealed class CrisisService : ICrisisService
                 Name = c.Name,
                 Type = c.Type,
                 Description = c.Description,
+                AssignedOrganisationId = c.AssignedOrganisationId,
+                AssignedOrganisationName = c.AssignedOrganisation != null
+                    ? c.AssignedOrganisation.Name
+                    : null,
                 Status = c.Status,
                 StartedAt = c.StartedAt,
                 EndedAt = c.EndedAt
@@ -117,6 +121,47 @@ public sealed class CrisisService : ICrisisService
         await _context.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task AssignOrganisationAsync(
+        Guid crisisId,
+        Guid organisationId,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureCoordinator();
+
+        var crisis = await _context.Set<Crisis>()
+            .FirstOrDefaultAsync(c => c.Id == crisisId, cancellationToken)
+            ?? throw new NotFoundException(
+                "CRISIS_NOT_FOUND",
+                $"Crisis {crisisId} was not found.");
+
+        var organisation = await _context.Set<Cms.Domain.Entities.Organisation>()
+            .FirstOrDefaultAsync(
+                o => o.Id == organisationId && o.IsActive,
+                cancellationToken)
+            ?? throw new NotFoundException(
+                "ORGANISATION_NOT_FOUND",
+                $"Active organisation {organisationId} was not found.");
+
+        var previousOrganisationId = crisis.AssignedOrganisationId;
+
+        crisis.AssignedOrganisationId = organisation.Id;
+        crisis.UpdatedAt = _dateTimeService.UtcNow;
+
+        await _writer.AddAuditAsync(
+            "Crisis.OrganisationAssigned",
+            "Crisis",
+            crisisId,
+            new
+            {
+                previousOrganisationId,
+                assignedOrganisationId = organisation.Id,
+                organisationName = organisation.Name
+            },
+            _currentUser.UserId,
+            cancellationToken);
+
+        await _context.SaveChangesAsync(cancellationToken);
+    }
     public async Task<IReadOnlyList<AreaDto>> ListAreasAsync(
         Guid? crisisId,
         CancellationToken cancellationToken = default)
@@ -519,3 +564,4 @@ public sealed class CrisisService : ICrisisService
         }
     }
 }
+

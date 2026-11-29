@@ -1,4 +1,4 @@
-using Cms.Application.DTOs.AI;
+﻿using Cms.Application.DTOs.AI;
 using Cms.Application.DTOs.Governance;
 using Cms.Application.Exceptions;
 using Cms.Application.Interfaces;
@@ -188,6 +188,53 @@ public class DecisionServiceTests
             Times.Once);
     }
 
+    [Theory]
+    [InlineData("Rejected")]
+    [InlineData("Deferred")]
+    public async Task RecordAsync_RejectedOrDeferred_DoesNotApproveRequest(string outcome)
+    {
+        using var context = TestDb.Create();
+        context.Recommendations.Add(MakeRecommendation());
+        context.Requests.Add(new Request
+        {
+            Id = TargetRequestId,
+            RequesterUserId = Guid.NewGuid(),
+            Category = Cms.Domain.Enums.Cases.Category.Food,
+            Urgency = Cms.Domain.Enums.Cases.Urgency.High,
+            Status = RequestStatus.Recommended,
+            SubmittedAt = DateTime.UtcNow
+        });
+        await context.SaveChangesAsync();
+
+        var requestStatus = new Mock<IRequestStatusService>();
+        var service = MakeService(
+            context,
+            Roles.LogisticsManager,
+            requestStatus.Object);
+
+        var result = await service.RecordAsync(
+            RecommendationId,
+            new DecisionRequestDto
+            {
+                Outcome = outcome,
+                Reason = "Requires further review"
+            });
+
+        Assert.Equal(outcome, result.Outcome.ToString());
+        Assert.Single(context.DecisionRecords);
+        Assert.Equal(
+            RequestStatus.Recommended,
+            context.Requests.Single().Status);
+
+        requestStatus.Verify(
+            s => s.TransitionAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<RequestStatus>(),
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     private static Recommendation MakeRecommendation() => new()
     {
         Id = RecommendationId,
@@ -244,3 +291,6 @@ public class DecisionServiceTests
             requestStatusService ?? requestStatus.Object);
     }
 }
+
+
+

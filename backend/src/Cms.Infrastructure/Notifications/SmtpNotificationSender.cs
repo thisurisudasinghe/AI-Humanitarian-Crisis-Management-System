@@ -57,17 +57,16 @@ public sealed class SmtpNotificationSender : INotificationSender
         {
             Text = notification.Body ?? string.Empty
         };
-
-        using var client = new SmtpClient
-        {
-            Timeout = Math.Max(1, _options.TimeoutSeconds) * 1000
-        };
+using var client = new SmtpClient
+{
+    Timeout = Math.Max(1, _options.TimeoutSeconds) * 1000
+};
 
         await client.ConnectAsync(
             _options.Host,
             _options.Port,
             _options.UseStartTls
-                ? SecureSocketOptions.StartTlsWhenAvailable
+                ? SecureSocketOptions.StartTls
                 : SecureSocketOptions.None,
             cancellationToken);
 

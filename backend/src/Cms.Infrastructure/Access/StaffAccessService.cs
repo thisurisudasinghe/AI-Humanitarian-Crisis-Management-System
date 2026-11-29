@@ -87,6 +87,26 @@ public sealed class StaffAccessService : IStaffAccessService
             new { reference = entity.Reference, requestedRole = entity.RequestedRole },
             applicantUserId,
             cancellationToken);
+
+        await _writer.AddOutboxAsync(
+            OutboxEventTypes.NotificationSend,
+            entity.Id,
+            new
+            {
+                RecipientUserId = applicantUserId,
+                TemplateKey = "StaffAccess.ApplicationSubmitted",
+                Language = "en",
+                Data = new Dictionary<string, string>
+                {
+                    ["reference"] = entity.Reference,
+                    ["role"] = entity.RequestedRole,
+                    ["status"] = entity.Status.ToString(),
+                    ["link"] = "/staff-access/status"
+                }
+            },
+            OutboxEventTypes.BuildIdempotencyKey(OutboxEventTypes.NotificationSend, entity.Id, 1),
+            cancellationToken);
+
         await _context.SaveChangesAsync(cancellationToken);
 
         return new StaffApplicationReceiptDto
@@ -204,7 +224,8 @@ public sealed class StaffAccessService : IStaffAccessService
                 Data = new Dictionary<string, string>
                 {
                     ["reference"] = application.Reference,
-                    ["role"] = application.RequestedRole
+                    ["role"] = application.RequestedRole,
+                    ["link"] = "/staff-access/status"
                 }
             },
             OutboxEventTypes.BuildIdempotencyKey(OutboxEventTypes.NotificationSend, application.Id, 2),

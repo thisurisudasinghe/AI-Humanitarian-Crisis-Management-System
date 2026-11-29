@@ -12,6 +12,15 @@
   overflow: hidden;
 }
 
+/* Brighten only the existing OSM tiles; markers, controls and attribution are untouched. */
+.mapCanvas :global(.leaflet-tile-pane) {
+  filter: brightness(1.08) saturate(1.04) contrast(1.02);
+}
+
+.mapCanvas :global(.leaflet-container img.leaflet-tile) {
+  mix-blend-mode: normal;
+}
+
 .controls {
   position: absolute;
   top: 0.75rem;
@@ -98,28 +107,71 @@
   margin-top: 0.5rem;
 }
 
+.list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .listButton {
-  display: block;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
   width: 100%;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  padding: 0.25rem 0.35rem;
+  border: 1px solid rgba(23, 54, 79, 0.1);
+  border-left: 3px solid var(--marker-color, #438fc5);
+  border-radius: 8px;
+  background: var(--white, #fff);
+  padding: 0.55rem 0.65rem;
   text-align: left;
   font: inherit;
   color: inherit;
   cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .listButton:hover,
 .listButton:focus-visible {
-  background: #eaf3fa;
-  outline: 2px solid #438fc5;
-  outline-offset: -2px;
+  border-color: var(--marker-color, #438fc5);
+  background: var(--pale, #eaf4fc);
+  outline: 2px solid var(--marker-color, #438fc5);
+  outline-offset: 1px;
+}
+
+.listIcon {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--marker-color, #438fc5);
+  color: #fff;
+}
+
+.listCopy {
+  min-width: 0;
+  display: grid;
+  gap: 0.1rem;
+}
+
+.listCopy strong {
+  color: #17364f;
+  font-size: 0.86rem;
+}
+
+.listCopy small,
+.listCopy span {
+  color: #365a78;
+  font-size: 0.76rem;
 }
 
 .selected {
-  background: #fff4d6 !important;
+  border-color: var(--marker-color, #438fc5);
+  background: var(--pale, #eaf4fc);
+  box-shadow: inset 0 0 0 1px var(--marker-color, #438fc5);
   font-weight: 600;
 }
 

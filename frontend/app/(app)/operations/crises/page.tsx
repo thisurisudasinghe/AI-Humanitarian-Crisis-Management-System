@@ -137,6 +137,8 @@ export default function CrisesPage() {
     const allSummaries = Object.values(summaries);
     const total = allSummaries.reduce((sum, summary) => sum + totalByStatus(summary), 0);
     const resolved = allSummaries.reduce((sum, summary) => sum + resolvedByStatus(summary), 0);
+    const summaryUnavailable =
+      crises.length === 0 || crises.some((crisis) => !summaries[crisis.id]);
 
     return [
       {
@@ -164,7 +166,9 @@ export default function CrisesPage() {
         title: t("operations.crises.metricResponseProgress"),
         icon: "chart",
         tone: "green",
-        value: `${total ? Math.round((resolved / total) * 100) : 0}%`,
+        value: summaryUnavailable
+          ? t("common.notAvailable")
+          : `${total ? Math.round((resolved / total) * 100) : 0}%`,
         detail: t("operations.crises.resolvedOf", { resolved, total })
       }
     ];
@@ -249,6 +253,9 @@ export default function CrisesPage() {
               const total = totalByStatus(summary);
               const open = summary?.openTotal ?? 0;
               const progress = total ? Math.round(((total - open) / total) * 100) : 0;
+              const counts = summary
+                ? `${t("operations.crises.openCount", { count: open })} ${t("operations.crises.reportedCount", { count: total })}`
+                : t("common.notAvailable");
 
               return (
                 <Link
@@ -270,11 +277,17 @@ export default function CrisesPage() {
                   </span>
                   <span>—</span>
                   <span>
-                    {t("operations.crises.openCount", { count: open })}
-                    <small>{t("operations.crises.reportedCount", { count: total })}</small>
-                    <span className="progress">
-                      <em style={{ width: `${progress}%` }} />
-                    </span>
+                    {summary ? (
+                      <>
+                        {t("operations.crises.openCount", { count: open })}
+                        <small>{t("operations.crises.reportedCount", { count: total })}</small>
+                        <span className="progress">
+                          <em style={{ width: `${progress}%` }} />
+                        </span>
+                      </>
+                    ) : (
+                      counts
+                    )}
                   </span>
                   <span>{formatDate(crisis.startedAt)}</span>
                   <span>

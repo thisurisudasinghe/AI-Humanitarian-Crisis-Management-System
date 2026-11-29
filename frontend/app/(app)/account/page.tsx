@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Icon } from "@/components/safeway/Icon";
+import { Field, Input } from "@/components/ui";
 import { useT } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import {
@@ -13,12 +14,24 @@ import {
   type HouseholdProfile
 } from "@/lib/crisis";
 import { humanizeRole } from "@/lib/format";
+import { isStaff, RoleNames } from "@/lib/roles";
+
+type WorkspaceLink = { labelKey: string; href: string; icon: string };
+
+function initialsOf(name?: string | null): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  const first = parts[0].charAt(0);
+  const last = parts.length > 1 ? parts[parts.length - 1].charAt(0) : "";
+  return `${first}${last}`.toUpperCase();
+}
 
 export default function AccountPage() {
   const router = useRouter();
   const t = useT();
   const { user, logout } = useAuth();
-  const isCitizen = user?.roles.includes("Citizen") ?? false;
+  const roles = user?.roles ?? [];
+  const isCitizen = roles.includes(RoleNames.Citizen);
 
   const [household, setHousehold] = useState<HouseholdProfile | null>(null);
   const [size, setSize] = useState("1");
@@ -55,7 +68,7 @@ export default function AccountPage() {
     return () => {
       cancelled = true;
     };
-  }, [isCitizen]);
+  }, [isCitizen, t]);
 
   async function onLogout() {
     await logout();
@@ -91,95 +104,125 @@ export default function AccountPage() {
     }
   }
 
+  const workspaces: WorkspaceLink[] = [
+    roles.includes(RoleNames.Citizen)
+      ? { labelKey: "dashboard.citizenPortal", href: "/portal/citizen", icon: "heartHandshake" }
+      : null,
+    roles.includes(RoleNames.Volunteer)
+      ? { labelKey: "dashboard.volunteerPortal", href: "/portal/volunteer", icon: "users" }
+      : null,
+    roles.includes(RoleNames.Donor)
+      ? { labelKey: "dashboard.donorPortal", href: "/portal/donor", icon: "handHeart" }
+      : null,
+    isStaff(roles)
+      ? { labelKey: "dashboard.overview", href: "/operations", icon: "grid" }
+      : null
+  ].filter((item): item is WorkspaceLink => Boolean(item));
+
   return (
-    <>
-      <div className="reports-page-head">
-        <div>
+    <div className="account-page">
+      <header className="account-hero">
+        <span className="account-hero__avatar" aria-hidden="true">
+          {initialsOf(user?.fullName)}
+        </span>
+        <div className="account-hero__identity">
           <p>{t("account.eyebrow")}</p>
           <h1>{t("account.title")}</h1>
-          <span>{t("account.intro")}</span>
+          <b>{user?.fullName ?? t("common.loading")}</b>
+          <span>{user?.email ?? t("account.noEmail")}</span>
         </div>
-        <Link className="btn btn-outline" href="/contact">
+        <Link className="btn btn-outline account-hero__support" href="/contact">
           <Icon name="shield" /> {t("account.getSupport")}
         </Link>
-      </div>
+      </header>
 
-      <div className="profile-card-grid">
-        <div className="ops-card">
-          <span>{t("account.fullName")}</span>
-          <b>{user?.fullName ?? "—"}</b>
-        </div>
-        <div className="ops-card">
-          <span>{t("account.email")}</span>
-          <b>{user?.email ?? "—"}</b>
-        </div>
-        <div className="ops-card">
-          <span>{t("account.roles")}</span>
+      <div className="account-card-grid">
+        <section className="account-card" aria-labelledby="account-personal-heading">
+          <div className="account-card__head">
+            <Icon name="user" size={18} />
+            <h2 id="account-personal-heading">{t("account.personalTitle")}</h2>
+          </div>
+          <dl className="account-facts">
+            <div>
+              <dt>{t("account.fullName")}</dt>
+              <dd>{user?.fullName ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>{t("account.email")}</dt>
+              <dd>{user?.email ?? t("account.noEmail")}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section className="account-card" aria-labelledby="account-roles-heading">
+          <div className="account-card__head">
+            <Icon name="shield" size={18} />
+            <h2 id="account-roles-heading">{t("account.roleDetailsTitle")}</h2>
+          </div>
+          <p className="account-card__copy">{t("account.roleDetailsBody")}</p>
           <div className="role-chips">
-            {(user?.roles ?? []).map((role) => (
+            {roles.map((role) => (
               <span className="badge blue" key={role}>
                 {humanizeRole(role, t)}
               </span>
             ))}
           </div>
-        </div>
+          {workspaces.length > 0 ? (
+            <ul className="account-role-list">
+              {workspaces.map((workspace) => (
+                <li key={workspace.href}>
+                  <Link href={workspace.href}>
+                    <Icon name={workspace.icon} size={15} />
+                    {t(workspace.labelKey)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted account-card__copy">{t("account.noRoleDetails")}</p>
+          )}
+        </section>
       </div>
 
-      <details className="ops-card" style={{ padding: "14px 22px", marginBottom: 22 }}>
-        <summary style={{ cursor: "pointer", fontWeight: 700, color: "var(--midnight)" }}>
-          {t("common.details")}
-        </summary>
-        <div className="profile-card-grid" style={{ marginTop: 12, marginBottom: 0 }}>
-          <div className="ops-card">
-            <span>{t("account.userId")}</span>
-            <b style={{ fontSize: 12 }}>{user?.userId ?? "—"}</b>
-          </div>
-        </div>
-      </details>
-
       {isCitizen ? (
-        <section className="ops-card" style={{ padding: 24, marginBottom: 24 }}>
-          <div className="card-heading">
-            <div>
-              <h3>{t("account.householdTitle")}</h3>
-              <p>{t("account.householdIntro")}</p>
-            </div>
+        <section className="account-card account-card--wide" aria-labelledby="account-household-heading">
+          <div className="account-card__head">
+            <Icon name="users" size={18} />
+            <h2 id="account-household-heading">{t("account.householdTitle")}</h2>
           </div>
+          <p className="account-card__copy">{t("account.householdIntro")}</p>
           {!householdLoaded ? <p className="muted">{t("account.householdLoading")}</p> : null}
           {householdError ? <p className="form-error" role="alert">{householdError}</p> : null}
-          {householdSaved ? <p className="muted" role="status">{t("account.householdSaved")}</p> : null}
-          <form onSubmit={onSaveHousehold} style={{ display: "grid", gap: 12, maxWidth: 560 }}>
-            <label>
-              <span className="field-label">{t("account.householdSize")}</span>
-              <input
-                className="field-input"
-                type="number"
-                min={1}
-                max={100}
-                value={size}
-                onChange={(event) => setSize(event.target.value)}
-                required
-              />
-            </label>
-            <label>
-              <span className="field-label">{t("account.accessibility")}</span>
+          {householdSaved ? <p className="account-card__saved" role="status">{t("account.householdSaved")}</p> : null}
+          <form className="account-household-form" onSubmit={onSaveHousehold}>
+            <Input
+              id="account-household-size"
+              label={t("account.householdSize")}
+              type="number"
+              min={1}
+              max={100}
+              value={size}
+              onChange={(event) => setSize(event.target.value)}
+              required
+            />
+            <Field label={t("account.accessibility")}>
               <textarea
-                className="field-input"
+                id="account-accessibility"
+                className="input"
                 value={accessibilityNeeds}
                 onChange={(event) => setAccessibilityNeeds(event.target.value)}
                 placeholder={t("account.accessibilityPh")}
+                rows={3}
               />
-            </label>
-            <label>
-              <span className="field-label">{t("account.contactPhone")}</span>
-              <input
-                className="field-input"
-                value={contactPhone}
-                onChange={(event) => setContactPhone(event.target.value)}
-                placeholder={t("account.phonePh")}
-              />
-            </label>
-            <div>
+            </Field>
+            <Input
+              id="account-contact-phone"
+              label={t("account.contactPhone")}
+              value={contactPhone}
+              onChange={(event) => setContactPhone(event.target.value)}
+              placeholder={t("account.phonePh")}
+            />
+            <div className="account-household-form__actions">
               <button className="btn btn-primary" type="submit" disabled={householdBusy || !householdLoaded}>
                 {householdBusy ? t("account.saving") : household ? t("account.updateHousehold") : t("account.createHousehold")}
               </button>
@@ -188,23 +231,37 @@ export default function AccountPage() {
         </section>
       ) : null}
 
-      <section className="ops-card" style={{ padding: 24 }}>
-        <div className="card-heading">
-          <div>
-            <h3>{t("account.sessionTitle")}</h3>
-            <p>{t("account.sessionIntro")}</p>
-          </div>
+      <section className="account-card account-card--wide" aria-labelledby="account-security-heading">
+        <div className="account-card__head">
+          <Icon name="shield" size={18} />
+          <h2 id="account-security-heading">{t("account.sessionTitle")}</h2>
         </div>
-        <div className="resource-bars">
-          <div>
+        <p className="account-card__copy">{t("account.sessionIntro")}</p>
+        <ul className="account-security-list">
+          <li>
+            <span>
+              <b>{t("account.accessToken")}</b>
+              <i>{t("account.accessTokenDesc")}</i>
+            </span>
+            <Icon name="shield" size={16} />
+          </li>
+          <li>
+            <span>
+              <b>{t("account.refreshToken")}</b>
+              <i>{t("account.refreshTokenDesc")}</i>
+            </span>
+            <Icon name="clipboard" size={16} />
+          </li>
+          <li className="account-security-list__signout">
             <span>
               <b>{t("account.signOutTitle")}</b>
               <i>{t("account.signOutDesc")}</i>
             </span>
-          </div>
-        </div>
-        <div className="account-actions" style={{ marginTop: 22 }}>
-          <button className="btn btn-outline" type="button" onClick={() => void onLogout()}>
+            <Icon name="logout" size={16} />
+          </li>
+        </ul>
+        <div className="account-actions">
+          <button className="btn btn-logout" type="button" onClick={() => void onLogout()}>
             <Icon name="logout" /> {t("account.signOut")}
           </button>
           {isCitizen ? (
@@ -214,6 +271,16 @@ export default function AccountPage() {
           ) : null}
         </div>
       </section>
-    </>
+
+      <details className="account-advanced">
+        <summary>{t("account.advancedDetails")}</summary>
+        <dl className="account-facts">
+          <div>
+            <dt>{t("account.userId")}</dt>
+            <dd><code>{user?.userId ?? "—"}</code></dd>
+          </div>
+        </dl>
+      </details>
+    </div>
   );
 }

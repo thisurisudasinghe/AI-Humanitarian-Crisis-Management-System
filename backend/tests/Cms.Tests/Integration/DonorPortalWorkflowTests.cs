@@ -44,10 +44,10 @@ public sealed class DonorPortalWorkflowTests : IClassFixture<CmsWebApplicationFa
             accountPurpose = "donor"
         });
         created.EnsureSuccessStatusCode();
-        var auth = await created.Content.ReadFromJsonAsync<AuthResponseDto>(JsonOptions);
-        Assert.NotNull(auth);
 
-        return await _factory.CreateAuthenticatedClientAsync(email);
+await _factory.VerifyTestUserEmailAsync(email);
+
+return await _factory.CreateAuthenticatedClientAsync(email);
     }
 
     [Fact]

@@ -39,7 +39,8 @@ public sealed class ResourceMatcher(CmsDbContext db, IGeoService geo, IRequestRe
         var output = new List<MatchCandidate>();
         foreach (var row in inventories)
         {
-            var typeFit = MatchesCategory(row.Name, request.Category) ? 1m : 0.25m;
+            if (!MatchesCategory(row.Name, request.Category)) continue;
+            var typeFit = 1m;
             var quantityFit = Clamp(requested <= 0 ? 1m : row.inventory.Available / requested);
             var distance = await OperationsMatcherHelpers.DistanceAsync(geo, request.Lat, request.Lng, row.inventory.Lat, row.inventory.Lng, ct);
             var distanceFit = distance is null ? 0.5m : Clamp(1m - (decimal)(distance.Km / 100d));
@@ -211,3 +212,4 @@ internal static class OperationsMatcherHelpers
 
     internal record Distance(double Km, bool IsApproximate);
 }
+

@@ -130,7 +130,7 @@ export default function VolunteerAssignmentDetailPage() {
         <div className="volunteer-error-bar" role="alert">
           <Icon name="info" size={17} />
           <span>{error}</span>
-          <button className="btn btn-primary" type="button" onClick={() => setRefreshToken((value) => value + 1)}>
+          <button className="btn btn-primary" type="button" onClick={() => setRefreshToken((value) => value + 1)} disabled={loading} aria-busy={loading}>
             {t("volunteerX.shared.retry")}
           </button>
         </div>

@@ -4,13 +4,21 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { CampaignCard } from "@/components/safeway/CampaignCard";
-import { DonationCard } from "@/components/safeway/DonationCard";
 import { DonorPage } from "@/components/safeway/DonorPage";
 import { Icon } from "@/components/safeway/Icon";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
 import { PortalSection, PortalState } from "@/components/safeway/PortalPrimitives";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
-import { useT } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
+import {
+  campaignIcon,
+  donationIcon,
+  donationStatusLabel,
+  donationStatusTone,
+  donationSummary,
+  formatDonationDate
+} from "@/lib/donor";
+import { formatMoney, formatProgressPercent } from "@/lib/donations";
 import {
   getDonorCampaigns,
   getDonorDonations,
@@ -24,7 +32,7 @@ const ACTION_CARDS = [
   {
     href: "/donor/donate",
     icon: "handHeart",
-    className: "donor-action-card--green",
+    className: "navy",
     titleKey: "donorX.landing.cardDonateTitle",
     copyKey: "donorX.landing.cardDonateCopy",
     ctaKey: "donorX.landing.cardDonateCta"
@@ -32,7 +40,7 @@ const ACTION_CARDS = [
   {
     href: "/donor/needs",
     icon: "box",
-    className: "donor-action-card--blue",
+    className: "sky",
     titleKey: "donorX.landing.cardNeedsTitle",
     copyKey: "donorX.landing.cardNeedsCopy",
     ctaKey: "donorX.landing.cardNeedsCta"
@@ -40,7 +48,7 @@ const ACTION_CARDS = [
   {
     href: "/donor/donations",
     icon: "clipboard",
-    className: "donor-action-card--blue",
+    className: "blue",
     titleKey: "donorX.landing.cardHistoryTitle",
     copyKey: "donorX.landing.cardHistoryCopy",
     ctaKey: "donorX.landing.cardHistoryCta"
@@ -48,7 +56,7 @@ const ACTION_CARDS = [
   {
     href: "/donor/impact",
     icon: "chart",
-    className: "donor-action-card--green",
+    className: "green",
     titleKey: "donorX.landing.cardImpactTitle",
     copyKey: "donorX.landing.cardImpactCopy",
     ctaKey: "donorX.landing.cardImpactCta"
@@ -59,7 +67,7 @@ type ProfileState = "loading" | "ready" | "missing" | "error";
 type ListState = "loading" | "ready" | "error";
 
 export default function DonorPortalPage() {
-  const t = useT();
+  const { t, locale } = useI18n();
   const { enroll } = useAuth();
   const [profile, setProfile] = useState<DonorDto | null>(null);
   const [profileState, setProfileState] = useState<ProfileState>("loading");
@@ -147,37 +155,117 @@ export default function DonorPortalPage() {
     }
   }
 
+  const profileTone =
+    profileState === "ready"
+      ? "green"
+      : profileState === "error"
+        ? "coral"
+        : "muted";
+  const profileIcon =
+    profileState === "ready" ? "shield" : profileState === "error" ? "info" : "user";
+  const showProfileActions = profileState === "missing" || profileState === "error";
+
   return (
     <DonorPage
       eyebrowKey="donorX.landing.eyebrow"
       titleKey="donorX.landing.title"
       descriptionKey="donorX.landing.support"
+      action={
+        <RefreshButton
+          onRefresh={async () => {
+            setRefresh((value) => value + 1);
+          }}
+          label={t("donorX.shared.refresh")}
+          disabled={
+            profileState === "loading" ||
+            donationState === "loading" ||
+            campaignState === "loading"
+          }
+        />
+      }
       showBack={false}
     >
-      <nav className="donor-action-grid" aria-label={t("donorX.landing.actionsAria")}>
-        {ACTION_CARDS.map((card) => (
-          <Link className={`donor-action-card ${card.className}`} href={card.href} key={card.href}>
-            <span className="donor-action-card__icon" aria-hidden="true">
-              <Icon name={card.icon} size={23} />
-            </span>
-            <span className="donor-action-card__body">
-              <b>{t(card.titleKey)}</b>
-              <span>{t(card.copyKey)}</span>
-            </span>
-            <span className="donor-action-card__cta">
-              {t(card.ctaKey)} <Icon name="arrow" size={16} />
-            </span>
-          </Link>
-        ))}
-      </nav>
+      <div className="donor-dashboard">
+        <section
+          className={`volunteer-readiness ${profileTone ? `volunteer-readiness--${profileTone}` : ""}`.trim()}
+          aria-labelledby="donor-profile-heading"
+        >
+          <span className="volunteer-readiness__icon" aria-hidden="true">
+            <Icon name={profileIcon} size={26} />
+          </span>
+          <div className="volunteer-readiness__body">
+            {profileState === "loading" ? (
+              <>
+                <h2 id="donor-profile-heading">{t("donorX.profile.title")}</h2>
+                <p>{t("authGuard.checking")}</p>
+              </>
+            ) : profileState === "ready" && profile ? (
+              <>
+                <h2 id="donor-profile-heading">{t("donorX.landing.profileReady")}</h2>
+                <p>{t("donorX.profile.description")}</p>
+              </>
+            ) : profileState === "missing" ? (
+              <>
+                <h2 id="donor-profile-heading">{t("donorX.landing.profileMissingTitle")}</h2>
+                <p>{t("donorX.landing.profileMissingBody")}</p>
+              </>
+            ) : (
+              <>
+                <h2 id="donor-profile-heading">{t("donorX.landing.profileErrorTitle")}</h2>
+                <p>{profileError || t("donorX.landing.profileErrorBody")}</p>
+              </>
+            )}
+          </div>
+          {!showProfileActions ? null : (
+            <div className="volunteer-readiness__actions">
+              {profileState === "missing" ? (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() => void completeProfile()}
+                  disabled={activating}
+                  aria-busy={activating}
+                >
+                  {activating ? t("donorX.profile.completing") : t("donorX.landing.profileComplete")}
+                  <Icon name="arrow" size={16} />
+                </button>
+              ) : (
+                <button
+                  className="btn btn-outline"
+                  type="button"
+                  onClick={() => setRefresh((value) => value + 1)}
+                >
+                  <Icon name="arrow" size={15} /> {t("donorX.shared.retry")}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
 
-      <div className="donor-landing-columns">
+        <section className="volunteer-actions" aria-label={t("donorX.landing.actionsAria")}>
+          {ACTION_CARDS.map((card) => (
+            <Link className={`volunteer-action volunteer-action--${card.className}`} href={card.href} key={card.href}>
+              <span className="volunteer-action__icon" aria-hidden="true">
+                <Icon name={card.icon} size={26} />
+              </span>
+              <span className="volunteer-action__content">
+                <b>{t(card.titleKey)}</b>
+                <span>{t(card.copyKey)}</span>
+              </span>
+              <span className="volunteer-action__cta">
+                {t(card.ctaKey)} <Icon name="arrow" size={17} />
+              </span>
+            </Link>
+          ))}
+        </section>
+
         <PortalSection
+          className="volunteer-upcoming-section"
           title={t("donorX.landing.recentTitle")}
           description={t("donorX.landing.recentDescription")}
           action={
-            <Link className="donor-inline-link" href="/donor/donations">
-              {t("donorX.landing.recentViewAll")} <Icon name="arrow" size={15} />
+            <Link className="portal-text-link" href="/donor/donations">
+              {t("donorX.landing.recentViewAll")}
             </Link>
           }
         >
@@ -199,103 +287,90 @@ export default function DonorPortalPage() {
               {t("donorX.landing.recentEmptyBody")}
             </PortalState>
           ) : (
-            <div className="donor-recent-list">
+            <div className="volunteer-upcoming-list">
               {donations.map((donation) => (
-                <DonationCard compact donation={donation} key={donation.id} />
+                <article className="volunteer-upcoming-row" key={donation.id}>
+                  <span className="volunteer-upcoming-row__icon" aria-hidden="true">
+                    <Icon name={donationIcon(donation)} size={18} />
+                  </span>
+                  <div className="volunteer-upcoming-row__main">
+                    <b>{donation.reference}</b>
+                    <small>
+                      {formatDonationDate(donation.createdAt || donation.receivedAt, locale)} ·{" "}
+                      {donationSummary(t, donation)}
+                    </small>
+                  </div>
+                  <span className={`badge ${donationStatusTone(donation.status)}`}>
+                    <i aria-hidden="true" /> {donationStatusLabel(t, donation.status)}
+                  </span>
+                  <Link href={`/donor/donations/${encodeURIComponent(donation.id)}`}>
+                    {t("donorX.donations.viewDetails")} <Icon name="arrow" size={14} />
+                  </Link>
+                </article>
               ))}
             </div>
           )}
         </PortalSection>
 
-        <div className="donor-landing-side">
-          <PortalSection
-            title={t("donorX.landing.needsPreviewTitle")}
-            description={t("donorX.landing.needsPreviewDescription")}
-          >
-            {campaignState === "loading" ? (
-              <PortalState kind="loading" title={t("donorX.needs.loadingTitle")}>
-                {t("donorX.needs.loadingBody")}
-              </PortalState>
-            ) : campaignState === "error" ? (
-              <PortalState kind="error" title={t("donorX.needs.errorTitle")}>
-                {campaignError}
-              </PortalState>
-            ) : campaigns.length === 0 ? (
-              <PortalState kind="empty" title={t("donorX.landing.needsPreviewEmpty")}>
-                {t("donorX.needs.emptyBody")}
-              </PortalState>
-            ) : (
-              <div className="donor-needs-preview">
-                {campaigns.map((campaign) => (
-                  <CampaignCard compact campaign={campaign} key={campaign.id} />
-                ))}
-              </div>
-            )}
-            <Link className="donor-inline-link donor-landing-side__link" href="/donor/needs">
-              {t("donorX.landing.needsPreviewCta")} <Icon name="arrow" size={15} />
+        <PortalSection
+          className="volunteer-upcoming-section"
+          title={t("donorX.landing.needsPreviewTitle")}
+          description={t("donorX.landing.needsPreviewDescription")}
+          action={
+            <Link className="portal-text-link" href="/donor/needs">
+              {t("donorX.landing.needsPreviewCta")}
             </Link>
-          </PortalSection>
-
-          <section className="donor-profile-card" aria-labelledby="donor-profile-heading">
-            <span className="donor-profile-card__icon" aria-hidden="true">
-              <Icon name="user" size={19} />
-            </span>
-            <div>
-              <h2 id="donor-profile-heading">{t("donorX.profile.title")}</h2>
-              {profileState === "loading" ? (
-                <p>{t("authGuard.checking")}</p>
-              ) : profileState === "ready" && profile ? (
-                <>
-                  <p>{t("donorX.landing.profileReady")}</p>
-                  <dl className="donor-profile-card__facts">
-                    <div>
-                      <dt>{t("donorX.profile.name")}</dt>
-                      <dd>{profile.name}</dd>
+          }
+        >
+          {campaignState === "loading" ? (
+            <PortalState kind="loading" title={t("donorX.needs.loadingTitle")}>
+              {t("donorX.needs.loadingBody")}
+            </PortalState>
+          ) : campaignState === "error" ? (
+            <PortalState kind="error" title={t("donorX.needs.errorTitle")}>
+              {campaignError}
+            </PortalState>
+          ) : campaigns.length === 0 ? (
+            <PortalState kind="empty" title={t("donorX.landing.needsPreviewEmpty")}>
+              {t("donorX.needs.emptyBody")}
+            </PortalState>
+          ) : (
+            <div className="volunteer-upcoming-list">
+              {campaigns.map((campaign) => {
+                const progress = formatProgressPercent(campaign.progressPercent);
+                return (
+                  <article className="volunteer-upcoming-row" key={campaign.id}>
+                    <span className="volunteer-upcoming-row__icon" aria-hidden="true">
+                      <Icon name={campaignIcon(campaign)} size={18} />
+                    </span>
+                    <div className="volunteer-upcoming-row__main">
+                      <b>{campaign.name}</b>
+                      <small>
+                        {campaign.endsAt
+                          ? t("donorX.needs.ends", { date: formatDonationDate(campaign.endsAt, locale) })
+                          : `${t("donorX.needs.raised")}: ${formatMoney(campaign.raisedAmount, campaign.currency)}`}
+                      </small>
                     </div>
-                    <div>
-                      <dt>{t("donorX.profile.email")}</dt>
-                      <dd>{profile.contactEmail || t("donorX.profile.noEmail")}</dd>
-                    </div>
-                    <div>
-                      <dt>{t("donorX.profile.type")}</dt>
-                      <dd>{profile.donorType}</dd>
-                    </div>
-                  </dl>
-                </>
-              ) : profileState === "missing" ? (
-                <>
-                  <h3>{t("donorX.landing.profileMissingTitle")}</h3>
-                  <p>{t("donorX.landing.profileMissingBody")}</p>
-                  <button
-                    className="btn btn-primary"
-                    type="button"
-                    onClick={() => void completeProfile()}
-                    disabled={activating}
-                  >
-                    {activating ? t("donorX.profile.completing") : t("donorX.landing.profileComplete")}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <h3>{t("donorX.landing.profileErrorTitle")}</h3>
-                  <p>{profileError || t("donorX.landing.profileErrorBody")}</p>
-                  <button
-                    className="btn btn-outline"
-                    type="button"
-                    onClick={() => setRefresh((value) => value + 1)}
-                  >
-                    <Icon name="arrow" size={15} /> {t("donorX.shared.retry")}
-                  </button>
-                </>
-              )}
+                    <span className={`badge ${progress === 100 ? "green" : "blue"}`}>
+                      <i aria-hidden="true" />
+                      {progress === null
+                        ? t("donorX.needs.noTarget")
+                        : t("donorX.needs.percent", { percent: progress })}
+                    </span>
+                    <Link href="/donor/needs">
+                      {t("donorX.landing.needsPreviewCta")} <Icon name="arrow" size={14} />
+                    </Link>
+                  </article>
+                );
+              })}
             </div>
-          </section>
-        </div>
-      </div>
+          )}
+        </PortalSection>
 
-      <p className="donor-landing-note">
-        <Icon name="info" size={15} /> {t("donorX.landing.note")}
-      </p>
+        <p className="volunteer-landing__note">
+          <Icon name="bell" size={16} /> {t("donorX.landing.note")}
+        </p>
+      </div>
     </DonorPage>
   );
 }

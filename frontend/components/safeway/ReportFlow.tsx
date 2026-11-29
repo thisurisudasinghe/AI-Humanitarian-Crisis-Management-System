@@ -324,7 +324,7 @@ export function ReportFlow() {
           <div className="mobile-progress">
             {t("report.stepOf", { step: String(step), total: "3" })}{" "}
             <span>
-              <i style={{ width: `${step * 33.3}%` }} />
+              <i style={{ width: `${(step / 3) * 100}%` }} />
             </span>
           </div>
 

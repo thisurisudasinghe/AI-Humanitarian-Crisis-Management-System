@@ -129,14 +129,16 @@ export default function VolunteerPortalPage() {
           description={t("volunteerX.landing.support")}
           action={
             <button
-              className="btn btn-outline"
+              className="btn btn-outline refresh-button"
               type="button"
               onClick={() => setRefreshToken((value) => value + 1)}
-              disabled={refreshing}
+              disabled={loading || refreshing}
               aria-busy={refreshing}
             >
-              <Icon name="clock" size={16} />
-              {refreshing ? t("volunteerX.shared.refresh") : t("volunteerX.shared.refresh")}
+              <span className={`refresh-button__spin ${refreshing ? "is-spinning" : ""}`}>
+                <Icon name="refresh" size={16} />
+              </span>
+              {refreshing ? t("common.refreshing") : t("volunteerX.shared.refresh")}
             </button>
           }
         />
@@ -149,6 +151,8 @@ export default function VolunteerPortalPage() {
               className="btn btn-primary"
               type="button"
               onClick={() => setRefreshToken((value) => value + 1)}
+              disabled={loading || refreshing}
+              aria-busy={refreshing}
             >
               {t("volunteerX.shared.retry")}
             </button>

@@ -57,6 +57,7 @@ public static class DependencyInjection
         services.TryAddScoped<IAuditQueryService, AuditQueryService>();
         services.TryAddScoped<IAdminService, AdminService>();
         services.TryAddScoped<IKpiService, KpiService>();
+        services.TryAddScoped<IDemandForecastService, DemandForecastService>();
         services.TryAddScoped<IDonationService, DonationService>();
         services.TryAddScoped<IOutbox, OutboxService>();
         services.TryAddScoped<IOutboxAdminService, OutboxAdminService>();

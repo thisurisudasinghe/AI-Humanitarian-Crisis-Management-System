@@ -77,3 +77,28 @@ GO
 --         CHECK CONSTRAINT [FK_<child_table>_<parent_table>];
 -- END;
 -- GO
+
+-- Crisis response team assignment relationship.
+IF OBJECT_ID(N'[cases].[crises]', N'U') IS NOT NULL
+   AND OBJECT_ID(N'[common].[organisations]', N'U') IS NOT NULL
+   AND COL_LENGTH(N'[cases].[crises]', N'assigned_organisation_id') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1
+       FROM sys.foreign_keys AS fk
+       INNER JOIN sys.foreign_key_columns AS fkc
+           ON fkc.constraint_object_id = fk.object_id
+       WHERE fk.parent_object_id = OBJECT_ID(N'[cases].[crises]')
+         AND fk.referenced_object_id = OBJECT_ID(N'[common].[organisations]')
+         AND COL_NAME(fkc.parent_object_id, fkc.parent_column_id) = N'assigned_organisation_id'
+         AND COL_NAME(fkc.referenced_object_id, fkc.referenced_column_id) = N'id')
+BEGIN
+    ALTER TABLE [cases].[crises] WITH CHECK
+        ADD CONSTRAINT [FK_crises_organisations_assigned_organisation_id]
+        FOREIGN KEY ([assigned_organisation_id])
+        REFERENCES [common].[organisations] ([id])
+        ON DELETE NO ACTION;
+
+    ALTER TABLE [cases].[crises]
+        CHECK CONSTRAINT [FK_crises_organisations_assigned_organisation_id];
+END;
+GO

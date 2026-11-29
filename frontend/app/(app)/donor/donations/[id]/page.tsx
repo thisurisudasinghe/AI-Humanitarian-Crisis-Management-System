@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "@/lib/api";
+import { useToast } from "@/components/ToastProvider";
 import { DonorPage } from "@/components/safeway/DonorPage";
 import { DonorTimeline } from "@/components/safeway/DonorTimeline";
 import { Icon } from "@/components/safeway/Icon";
 import { PortalNotice, PortalSection, PortalState } from "@/components/safeway/PortalPrimitives";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
 import {
   buildDonationTimeline,
   categoryIcon,
@@ -34,43 +36,62 @@ export default function DonorDonationDetailPage() {
   const params = useParams<{ id: string }>();
   const id = typeof params.id === "string" ? params.id : "";
   const { t, locale } = useI18n();
+  const toast = useToast();
   const [donation, setDonation] = useState<DonationDto | null>(null);
   const [state, setState] = useState<LoadState>("loading");
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!id) {
-      setState("notFound");
-      return;
-    }
-    let active = true;
-    setState("loading");
-    getDonorDonation(id)
-      .then((result) => {
-        if (!active) return;
+  const loadDonation = useCallback(
+    async (isActive?: () => boolean) => {
+      if (!id) {
+        setState("notFound");
+        return;
+      }
+      setState("loading");
+      setError(null);
+      try {
+        const result = await getDonorDonation(id);
+        if (isActive && !isActive()) return;
         setDonation(result);
         setState("ready");
-        setError(null);
-      })
-      .catch((cause) => {
-        if (!active) return;
+      } catch (cause) {
+        if (isActive && !isActive()) return;
         setState(
           cause instanceof ApiError && (cause.status === 404 || cause.code === "DONATION_NOT_FOUND")
             ? "notFound"
             : "error"
         );
         setError(localizedErrorMessage(cause, t));
-      });
+        throw cause;
+      }
+    },
+    [id, t]
+  );
+
+  useEffect(() => {
+    let active = true;
+    void loadDonation(() => active).catch((cause: unknown) => {
+      if (cause instanceof ApiError && (cause.status === 404 || cause.code === "DONATION_NOT_FOUND")) return;
+      toast.error(localizedErrorMessage(cause, t));
+    });
     return () => {
       active = false;
     };
-  }, [id, t]);
+  }, [loadDonation, t, toast]);
 
   return (
     <DonorPage
       eyebrowKey="donorX.detail.eyebrow"
       titleKey="donorX.detail.title"
       descriptionKey="donorX.detail.description"
+      action={
+        <RefreshButton
+          onRefresh={() => loadDonation()}
+          label={t("donorX.shared.refresh")}
+          refreshingLabel={t("common.refreshing")}
+          disabled={!id}
+        />
+      }
     >
       {state === "loading" ? (
         <PortalState kind="loading" title={t("donorX.detail.loadingTitle")}>
@@ -102,11 +123,16 @@ export default function DonorDonationDetailPage() {
             </span>
           </section>
 
-          <PortalNotice>{donationStatusNote(t, donation.status)}</PortalNotice>
+          <PortalNotice tone="info">{donationStatusNote(t, donation.status)}</PortalNotice>
 
           {donation.isSuspicious ? (
             <PortalNotice tone="error">
               {t("donorX.detail.suspiciousTitle")} — {t("donorX.detail.suspiciousBody")}
+            </PortalNotice>
+          ) : null}
+          {donation.suspiciousReason ? (
+            <PortalNotice tone="info">
+              {t("donorX.detail.suspiciousReasonLabel")}: {donation.suspiciousReason}
             </PortalNotice>
           ) : null}
           {donation.status === "Cancelled" ? (
@@ -137,7 +163,12 @@ export default function DonorDonationDetailPage() {
                   {donation.estimatedValue ? (
                     <div>
                       <dt>{t("donorX.donate.estimatedLabel", { currency: donation.currency })}</dt>
-                      <dd>{formatMoney(donation.estimatedValue, donation.currency)}</dd>
+                      <dd>
+                        {formatMoney(donation.estimatedValue, donation.currency)}
+                        <small className="donor-detail-hint">
+                          {t("donorX.detail.estimatedNotPayment")}
+                        </small>
+                      </dd>
                     </div>
                   ) : null}
                   {donation.category ? (
@@ -232,7 +263,9 @@ export default function DonorDonationDetailPage() {
                     </span>
                     <div>
                       <b>{allocation.campaignName}</b>
-                      <p>{formatMoney(allocation.amount, donation.currency)}</p>
+                      <p>
+                        {t("donorX.detail.allocationAmountLabel")}: {formatMoney(allocation.amount, donation.currency)}
+                      </p>
                       <small>{formatDonationDate(allocation.createdAt, locale)}</small>
                     </div>
                   </li>

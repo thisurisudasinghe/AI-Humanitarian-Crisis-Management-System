@@ -93,6 +93,7 @@ export function AuthGuard({
                 className="btn btn-primary"
                 type="button"
                 disabled={activating}
+                aria-busy={activating}
                 onClick={() => void onActivate()}
               >
                 {activating ? t("authGuard.activating") : t(activationActionKeys[activationPurpose])}

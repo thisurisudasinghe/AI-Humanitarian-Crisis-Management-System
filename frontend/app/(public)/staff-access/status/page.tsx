@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Icon } from "@/components/safeway/Icon";
 import { PortalState } from "@/components/safeway/PortalPrimitives";
+import { SafeBackLink } from "@/components/safeway/SafeBackLink";
 import { useAuth } from "@/lib/auth";
 import { useI18n, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/i18n/core";
@@ -93,6 +94,7 @@ export default function StaffAccessStatusPage() {
       <main className="public-info pw-page">
         <header className="page-hero">
           <div className="page-hero-lines" />
+          <SafeBackLink fallbackHref="/staff-access" />
           <div className="eyebrow"><span /> {t("pw.staff.status.eyebrow")}</div>
           <h1>{t("pw.staff.status.title")}</h1>
           <p>{t("pw.staff.status.intro")}</p>
@@ -115,6 +117,7 @@ export default function StaffAccessStatusPage() {
     <main className="public-info pw-page">
       <header className="page-hero">
         <div className="page-hero-lines" />
+        <SafeBackLink fallbackHref="/staff-access" />
         <div className="eyebrow"><span /> {t("pw.staff.status.eyebrow")}</div>
         <h1>{t("pw.staff.status.title")}</h1>
         <p>{t("pw.staff.status.intro")}</p>
@@ -126,13 +129,15 @@ export default function StaffAccessStatusPage() {
             <h2 id="pw-staff-status-list">{t("pw.staff.status.listTitle")}</h2>
             <p>{t("pw.staff.status.listBody")}</p>
             <button
-              className="btn btn-outline"
+              className="btn btn-outline refresh-button"
               type="button"
               onClick={() => setRefreshToken((value) => value + 1)}
               disabled={loading || refreshing}
               aria-busy={refreshing}
             >
-              <Icon name="clock" size={16} />
+              <span className={`refresh-button__spin ${refreshing ? "is-spinning" : ""}`}>
+                <Icon name="refresh" size={16} />
+              </span>
               {refreshing ? t("pw.common.refreshing") : t("pw.common.refresh")}
             </button>
           </div>

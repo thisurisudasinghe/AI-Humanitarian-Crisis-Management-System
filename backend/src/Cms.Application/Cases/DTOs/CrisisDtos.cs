@@ -10,6 +10,8 @@ public class CrisisDto
     public string Name { get; set; } = string.Empty;
     public string Type { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public Guid? AssignedOrganisationId { get; set; }
+    public string? AssignedOrganisationName { get; set; }
     [JsonConverter(typeof(JsonStringEnumConverter))] public CrisisStatus Status { get; set; }
     public DateTime StartedAt { get; set; }
     public DateTime? EndedAt { get; set; }
@@ -64,9 +66,7 @@ public class AlertDto
 }
 
 /// <summary>
-/// Coordinator-facing read model for the publication form. It includes the
-/// private alert text needed by staff but no requester, volunteer or contact
-/// data. Public-facing consumers must use the PublicMap DTOs instead.
+/// Coordinator-facing read model for the publication form.
 /// </summary>
 public class AlertPublicationDto
 {
@@ -137,4 +137,10 @@ public class SaveHouseholdDto
     [Range(1, 100)] public int Size { get; set; } = 1;
     public string? AccessibilityNeeds { get; set; }
     public string? ContactPhone { get; set; }
+}
+
+public class AssignOrganisationRequest
+{
+    [Required]
+    public Guid OrganisationId { get; set; }
 }
