@@ -176,7 +176,7 @@ export default function AuditPage() {
         </header>
 
         <section className="card">
-          <div className="filters">
+          <div className="filters audit-filters">
             <Input
               label={t("admin.audit.fieldAction")}
               placeholder={t("admin.audit.placeholderAction")}
@@ -243,7 +243,7 @@ export default function AuditPage() {
               rows={result?.items ?? []}
               page={result?.page ?? page}
               pageSize={result?.pageSize ?? 20}
-              totalCount={result?.totalCount ?? 0}
+              totalCount={result ? result.totalCount : null}
               onPageChange={setPage}
               emptyMessage={t("admin.audit.empty")}
             />

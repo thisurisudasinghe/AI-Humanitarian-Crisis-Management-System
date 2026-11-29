@@ -15,6 +15,8 @@ public static class AuditActions
     public const string UserDeactivated = "User.Deactivated";
     public const string PasswordResetRequested = "User.PasswordResetRequested";
     public const string PasswordResetCompleted = "User.PasswordResetCompleted";
+    public const string EmailVerificationRequested = "User.EmailVerificationRequested";
+    public const string EmailVerified = "User.EmailVerified";
 
     // Administration
     public const string OrganisationCreated = "Organisation.Created";

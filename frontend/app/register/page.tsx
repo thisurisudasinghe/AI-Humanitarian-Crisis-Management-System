@@ -1,8 +1,8 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Brand } from "@/components/safeway/Brand";
 import { Icon } from "@/components/safeway/Icon";
 
@@ -43,12 +43,15 @@ export default function RegisterPage() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [purpose, setPurpose] = useState<PublicPurpose>("citizen");
   const [consent, setConsent] = useState(false);
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const formRef = useRef<HTMLFormElement>(null);
 
   const purposes: { value: PublicPurpose; icon: string; title: string; copy: string }[] = [
     { value: "citizen", icon: "file", title: t("auth.purposeCitizen"), copy: t("auth.purposeCitizenCopy") },
@@ -84,7 +87,21 @@ export default function RegisterPage() {
     setError(null);
     const nextErrors = validate();
     setFieldErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    const firstError = Object.keys(nextErrors)[0];
+    if (firstError) {
+      const fieldIds: Record<string, string> = {
+        firstName: "register-firstName",
+        lastName: "register-lastName",
+        email: "register-email",
+        phoneNumber: "register-phoneNumber",
+        purpose: "register-purpose-citizen",
+        password: "register-password",
+        confirmPassword: "register-confirmPassword",
+        consent: "register-consent"
+      };
+      (document.getElementById(fieldIds[firstError]) ?? formRef.current)?.focus();
+      return;
+    }
     setBusy(true);
     try {
       await register({
@@ -131,39 +148,43 @@ export default function RegisterPage() {
               <div className="register-success-icon"><Icon name="check" size={28} /></div>
               <h2>{t("auth.accountCreated")}</h2>
               <p>{t("auth.accountCreatedCopy")}</p>
-              <Link className="btn btn-primary login-submit" href="/dashboard">
-                {t("auth.continueToDashboard")} <Icon name="arrow" />
+              <p className="muted small">{t("auth.verifyEmailCheckInbox")}</p>
+              <Link className="btn btn-primary login-submit" href="/verify-email">
+                {t("auth.verifyResendLink")} <Icon name="arrow" />
               </Link>
+              <p className="register">
+                <Link href="/verify-email">{t("auth.verifyResendLink")}</Link>
+              </p>
             </div>
           ) : (
             <>
               <h2>{t("auth.registerTitle")}</h2>
               <p>{t("auth.registerSubtitle")}</p>
 
-              <form onSubmit={onSubmit} noValidate>
+              <form ref={formRef} onSubmit={onSubmit} noValidate>
                 <div className="two-fields">
                   <label>
                     <span className="field-label">{t("auth.firstName")}</span>
-                    <input value={firstName} onChange={(event) => setFirstName(event.target.value)} autoComplete="given-name" aria-invalid={fieldErrors.firstName ? "true" : undefined} required />
-                    {fieldErrors.firstName ? <span className="field-error">{fieldErrors.firstName}</span> : null}
+                    <input id="register-firstName" value={firstName} onChange={(event) => setFirstName(event.target.value)} autoComplete="given-name" aria-invalid={fieldErrors.firstName ? "true" : undefined} aria-describedby={fieldErrors.firstName ? "register-firstName-error" : undefined} required />
+                    {fieldErrors.firstName ? <span id="register-firstName-error" className="field-error" role="alert">{fieldErrors.firstName}</span> : null}
                   </label>
                   <label>
                     <span className="field-label">{t("auth.lastName")}</span>
-                    <input value={lastName} onChange={(event) => setLastName(event.target.value)} autoComplete="family-name" aria-invalid={fieldErrors.lastName ? "true" : undefined} required />
-                    {fieldErrors.lastName ? <span className="field-error">{fieldErrors.lastName}</span> : null}
+                    <input id="register-lastName" value={lastName} onChange={(event) => setLastName(event.target.value)} autoComplete="family-name" aria-invalid={fieldErrors.lastName ? "true" : undefined} aria-describedby={fieldErrors.lastName ? "register-lastName-error" : undefined} required />
+                    {fieldErrors.lastName ? <span id="register-lastName-error" className="field-error" role="alert">{fieldErrors.lastName}</span> : null}
                   </label>
                 </div>
 
                 <label>
                   <span className="field-label">{t("auth.email")}</span>
-                  <input type="email" placeholder={t("auth.emailPlaceholder")} value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" aria-invalid={fieldErrors.email ? "true" : undefined} required />
-                  {fieldErrors.email ? <span className="field-error">{fieldErrors.email}</span> : null}
+                  <input id="register-email" type="email" placeholder={t("auth.emailPlaceholder")} value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" aria-invalid={fieldErrors.email ? "true" : undefined} aria-describedby={fieldErrors.email ? "register-email-error" : undefined} required />
+                  {fieldErrors.email ? <span id="register-email-error" className="field-error" role="alert">{fieldErrors.email}</span> : null}
                 </label>
 
                 <label>
                   <span className="field-label">{t("auth.phoneNumber")}</span>
-                  <input type="tel" placeholder={t("auth.phonePlaceholder")} value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} autoComplete="tel" aria-invalid={fieldErrors.phoneNumber ? "true" : undefined} required />
-                  {fieldErrors.phoneNumber ? <span className="field-error">{fieldErrors.phoneNumber}</span> : null}
+                  <input id="register-phoneNumber" type="tel" placeholder={t("auth.phonePlaceholder")} value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} autoComplete="tel" aria-invalid={fieldErrors.phoneNumber ? "true" : undefined} aria-describedby={fieldErrors.phoneNumber ? "register-phoneNumber-error" : undefined} required />
+                  {fieldErrors.phoneNumber ? <span id="register-phoneNumber-error" className="field-error" role="alert">{fieldErrors.phoneNumber}</span> : null}
                 </label>
 
                 <fieldset className="portal-purpose register-purpose">
@@ -171,36 +192,46 @@ export default function RegisterPage() {
                   <div className="portal-purpose-grid">
                     {purposes.map((option) => (
                       <label key={option.value} className={purpose === option.value ? "active" : ""}>
-                        <input type="radio" name="accountPurpose" value={option.value} checked={purpose === option.value} onChange={() => setPurpose(option.value)} />
+                        <input id={`register-purpose-${option.value}`} type="radio" name="accountPurpose" value={option.value} checked={purpose === option.value} onChange={() => setPurpose(option.value)} aria-invalid={fieldErrors.purpose ? "true" : undefined} aria-describedby={fieldErrors.purpose ? "register-purpose-error" : undefined} />
                         <i><Icon name={option.icon} size={18} /></i>
                         <span><b>{option.title}</b><small>{option.copy}</small></span>
                       </label>
                     ))}
                   </div>
-                  {fieldErrors.purpose ? <span className="field-error">{fieldErrors.purpose}</span> : null}
+                  {fieldErrors.purpose ? <span id="register-purpose-error" className="field-error" role="alert">{fieldErrors.purpose}</span> : null}
                 </fieldset>
 
                 <label>
                   <span className="field-label">{t("auth.createPassword")}</span>
-                  <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={8} aria-invalid={fieldErrors.password ? "true" : undefined} required />
-                  {fieldErrors.password ? <span className="field-error">{fieldErrors.password}</span> : null}
+                  <span className="password-field">
+                    <input id="register-password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={8} aria-invalid={fieldErrors.password ? "true" : undefined} aria-describedby={fieldErrors.password ? "register-password-error" : undefined} required />
+                    <button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? t("auth.hideNewPassword") : t("auth.showNewPassword")} aria-pressed={showPassword}>
+                      <Icon name={showPassword ? "eyeOff" : "eye"} size={18} />
+                    </button>
+                  </span>
+                  {fieldErrors.password ? <span id="register-password-error" className="field-error" role="alert">{fieldErrors.password}</span> : null}
                 </label>
 
                 <label>
                   <span className="field-label">{t("auth.confirmPassword")}</span>
-                  <input type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} aria-invalid={fieldErrors.confirmPassword ? "true" : undefined} required />
-                  {fieldErrors.confirmPassword ? <span className="field-error">{fieldErrors.confirmPassword}</span> : null}
+                  <span className="password-field">
+                    <input id="register-confirmPassword" type={showConfirmPassword ? "text" : "password"} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} autoComplete="new-password" minLength={8} aria-invalid={fieldErrors.confirmPassword ? "true" : undefined} aria-describedby={fieldErrors.confirmPassword ? "register-confirmPassword-error" : undefined} required />
+                    <button type="button" className="password-toggle" onClick={() => setShowConfirmPassword((value) => !value)} aria-label={showConfirmPassword ? t("auth.hideConfirmPassword") : t("auth.showConfirmPassword")} aria-pressed={showConfirmPassword}>
+                      <Icon name={showConfirmPassword ? "eyeOff" : "eye"} size={18} />
+                    </button>
+                  </span>
+                  {fieldErrors.confirmPassword ? <span id="register-confirmPassword-error" className="field-error" role="alert">{fieldErrors.confirmPassword}</span> : null}
                 </label>
 
                 <label className="consent">
-                  <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} aria-invalid={fieldErrors.consent ? "true" : undefined} />
+                  <input id="register-consent" type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} aria-invalid={fieldErrors.consent ? "true" : undefined} aria-describedby={fieldErrors.consent ? "register-consent-error" : undefined} />
                   <span>{t("auth.consent")}</span>
                 </label>
-                {fieldErrors.consent ? <span className="field-error">{fieldErrors.consent}</span> : null}
+                {fieldErrors.consent ? <span id="register-consent-error" className="field-error" role="alert">{fieldErrors.consent}</span> : null}
 
                 {error ? <div className="form-error" role="alert">{error}</div> : null}
 
-                <button className="btn btn-primary login-submit" type="submit" disabled={busy}>
+                <button className="btn btn-primary login-submit" type="submit" disabled={busy} aria-busy={busy}>
                   {busy ? t("auth.creatingAccount") : t("common.register")} <Icon name="arrow" />
                 </button>
               </form>
@@ -213,3 +244,4 @@ export default function RegisterPage() {
     </div>
   );
 }
+

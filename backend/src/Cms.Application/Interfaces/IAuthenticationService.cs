@@ -1,11 +1,11 @@
-using Cms.Application.DTOs;
+﻿using Cms.Application.DTOs;
 using Cms.Application.DTOs.Authentication;
 
 namespace Cms.Application.Interfaces;
 
 public interface IAuthenticationService
 {
-    Task<AuthResponseDto> RegisterAsync(
+    Task<RegistrationResponseDto> RegisterAsync(
         RegisterRequestDto request,
         CancellationToken cancellationToken = default);
 
@@ -39,5 +39,13 @@ public interface IAuthenticationService
 
     Task ResetPasswordAsync(
         ResetPasswordRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<VerifyEmailResponseDto> VerifyEmailAsync(
+        VerifyEmailRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<ResendVerificationResponseDto> ResendVerificationEmailAsync(
+        ResendVerificationRequestDto request,
         CancellationToken cancellationToken = default);
 }

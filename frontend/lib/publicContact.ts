@@ -3,8 +3,8 @@
  * Labels stay in the locale dictionaries; contact values and links live here.
  */
 export type PublicContactChannel = {
-  id: "email" | "phone";
-  icon: "mail" | "phone";
+  id: "email" | "phone" | "whatsapp";
+  icon: "mail" | "phone" | "whatsapp";
   labelKey: string;
   value: string;
   displayValue: string;
@@ -12,10 +12,8 @@ export type PublicContactChannel = {
 };
 
 export const publicContact: {
-  verified: boolean;
   channels: PublicContactChannel[];
 } = {
-  verified: true,
   channels: [
     {
       id: "email",
@@ -32,6 +30,14 @@ export const publicContact: {
       value: "0112191919",
       displayValue: "011 219 1919",
       href: "tel:0112191919"
+    },
+    {
+      id: "whatsapp",
+      icon: "whatsapp",
+      labelKey: "info.contact.detailWhatsapp",
+      value: "+94783657729",
+      displayValue: "+94 78 365 7729",
+      href: "https://wa.me/94783657729"
     }
   ]
 };

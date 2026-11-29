@@ -298,3 +298,23 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_partner_shares_requests')
     ALTER TABLE [cases].[partner_shares] ADD CONSTRAINT [FK_partner_shares_requests] FOREIGN KEY ([request_id]) REFERENCES [cases].[requests]([id]) ON DELETE NO ACTION;
 GO
+
+
+-- Crisis response team assignment schema upgrade.
+IF COL_LENGTH(N'cases.crises', N'assigned_organisation_id') IS NULL
+BEGIN
+    ALTER TABLE [cases].[crises]
+        ADD [assigned_organisation_id] UNIQUEIDENTIFIER NULL;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE name = N'IX_crises_assigned_organisation_id'
+      AND object_id = OBJECT_ID(N'cases.crises')
+)
+BEGIN
+    CREATE INDEX [IX_crises_assigned_organisation_id]
+        ON [cases].[crises] ([assigned_organisation_id]);
+END;
+GO

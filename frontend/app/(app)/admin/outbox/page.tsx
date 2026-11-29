@@ -207,7 +207,7 @@ export default function OutboxPage() {
               rows={result?.items ?? []}
               page={result?.page ?? page}
               pageSize={result?.pageSize ?? 20}
-              totalCount={result?.totalCount ?? 0}
+              totalCount={result ? result.totalCount : null}
               onPageChange={setPage}
               emptyMessage={t("admin.outbox.empty")}
             />

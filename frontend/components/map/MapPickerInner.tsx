@@ -10,6 +10,9 @@ import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from "react-lea
 import { api } from "@/lib/operations-api";
 import { useT } from "@/lib/i18n";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
+import { parseValidCoordinatePair } from "@/lib/map-coordinates";
+import { prefersReducedMotion } from "@/lib/motion";
+import { geocodeAddress } from "@/lib/operations-map-data";
 
 export interface MapPoint {
   lat: number;
@@ -55,7 +58,7 @@ function KeyboardPan({ enabled, ariaLabel }: { enabled: boolean; ariaLabel: stri
       const delta = moves[event.key];
       if (delta) {
         event.preventDefault();
-        map.panBy(delta, { animate: true });
+        map.panBy(delta, { animate: !prefersReducedMotion() });
       }
     };
     container.addEventListener("keydown", onKeyDown);
@@ -79,6 +82,24 @@ function ClickToPin({
   return null;
 }
 
+function MapCenterUpdater({ lat, lng }: { lat: number; lng: number }) {
+  const map = useMap();
+  useEffect(() => {
+    if (parseValidCoordinatePair(lat, lng)) {
+      map.panTo([lat, lng], { animate: !prefersReducedMotion() });
+    }
+  }, [map, lat, lng]);
+  return null;
+}
+
+function normalizeInitialPoint(value?: MapPoint): MapPoint {
+  const valid = value ? parseValidCoordinatePair(value.lat, value.lng) : null;
+  if (valid) {
+    return { lat: valid.lat, lng: valid.lng, address: value?.address };
+  }
+  return { lat: DEFAULT_CENTRE[0], lng: DEFAULT_CENTRE[1] };
+}
+
 export default function MapPickerInner({
   value,
   onChange,
@@ -86,59 +107,84 @@ export default function MapPickerInner({
   disabled = false,
   allowCoordinateEntry = true,
 }: MapPickerProps) {
-  const [point, setPoint] = useState<MapPoint>(value ?? { lat: DEFAULT_CENTRE[0], lng: DEFAULT_CENTRE[1] });
+  const initialPoint = normalizeInitialPoint(value);
+  const [point, setPoint] = useState<MapPoint>(initialPoint);
+  const [latInput, setLatInput] = useState(String(initialPoint.lat));
+  const [lngInput, setLngInput] = useState(String(initialPoint.lng));
   const [address, setAddress] = useState(value?.address ?? "");
   const [manual, setManual] = useState(false);
   const [approximate, setApproximate] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [tileError, setTileError] = useState(false);
+  const [coordError, setCoordError] = useState("");
   const t = useT();
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    if (value) {
-      setPoint(value);
-      setAddress(value.address ?? "");
+    if (!value) return;
+    const valid = parseValidCoordinatePair(value.lat, value.lng);
+    if (valid) {
+      setPoint({ lat: valid.lat, lng: valid.lng, address: value.address });
+      setLatInput(String(valid.lat));
+      setLngInput(String(valid.lng));
+      setCoordError("");
     }
+    setAddress(value.address ?? "");
   }, [value?.lat, value?.lng, value?.address]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const commit = (next: MapPoint) => {
-    setPoint(next);
-    onChange(next);
+    const valid = parseValidCoordinatePair(next.lat, next.lng);
+    if (!valid) return;
+    const normalized: MapPoint = { ...next, lat: valid.lat, lng: valid.lng };
+    setPoint(normalized);
+    setLatInput(String(valid.lat));
+    setLngInput(String(valid.lng));
+    setCoordError("");
+    onChange(normalized);
   };
 
   const search = async () => {
     if (!address.trim() || disabled) return;
     setBusy(true);
     setNotice("");
-    try {
-      const found = await api<{ lat: number; lng: number } | null>(
-        `/geo/geocode?address=${encodeURIComponent(address.trim())}`,
-      );
-      if (!found) throw new Error(t("map.noCoordinates"));
+    const result = await geocodeAddress(api, address);
+    setBusy(false);
+
+    if (result.ok) {
       setApproximate(false);
       setManual(false);
-      commit({ lat: Number(found.lat), lng: Number(found.lng), address: address.trim() });
-    } catch (error) {
-      // Geocoder offline / 404: soft fallback, never throw to the page.
-      setApproximate(true);
-      setManual(allowCoordinateEntry);
-      setNotice(
-        allowCoordinateEntry
-          ? `${localizedErrorMessage(error, t)} ${t("map.manualHint")}`
-          : localizedErrorMessage(error, t)
-      );
-    } finally {
-      setBusy(false);
+      commit({ lat: result.point.lat, lng: result.point.lng, address: address.trim() });
+      return;
     }
+
+    // Geocoder offline / 403 / 404 / 429 / 500 / timeout / invalid coordinates:
+    // soft fallback, never throw to the page.
+    setApproximate(true);
+    setManual(allowCoordinateEntry);
+    const baseMessage =
+      result.reason === "error"
+        ? localizedErrorMessage(result.error, t)
+        : t("map.noCoordinates");
+    setNotice(
+      allowCoordinateEntry
+        ? `${baseMessage} ${t("map.manualHint")}`
+        : baseMessage
+    );
   };
 
   const updateManual = (field: "lat" | "lng", raw: string) => {
-    // Number("") is 0: ignore an empty field while the user is editing it so a
-    // cleared coordinate never silently relocates the pin to (0, 0).
-    if (raw.trim() === "") return;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed)) return;
-    commit({ ...point, [field]: parsed });
+    const nextLatRaw = field === "lat" ? raw : latInput;
+    const nextLngRaw = field === "lng" ? raw : lngInput;
+    if (field === "lat") setLatInput(raw);
+    else setLngInput(raw);
+
+    const valid = parseValidCoordinatePair(nextLatRaw, nextLngRaw);
+    if (!valid) {
+      setCoordError(t("map.invalidCoordinates"));
+      return;
+    }
+    setCoordError("");
+    commit({ ...point, lat: valid.lat, lng: valid.lng });
   };
 
   return (
@@ -179,7 +225,12 @@ export default function MapPickerInner({
           <TileLayer
             attribution="&copy; OpenStreetMap contributors"
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            eventHandlers={{
+              tileerror: () => setTileError(true),
+              tileload: () => setTileError(false),
+            }}
           />
+          <MapCenterUpdater lat={point.lat} lng={point.lng} />
           <KeyboardPan enabled={!disabled} ariaLabel={t("map.mapAria")} />
           <ClickToPin
             disabled={disabled}
@@ -192,35 +243,44 @@ export default function MapPickerInner({
         </MapContainer>
       </div>
 
+      {tileError && (
+        <p className="muted small" role="status">
+          {t("map.tileError")}
+        </p>
+      )}
+
       {(manual || approximate || notice) && (
         <div className="map-picker-manual panel" aria-live="polite">
           {approximate && <p className="badge badge-warn">{t("map.approximate")}</p>}
           {notice && <p className="error small">{notice}</p>}
           {allowCoordinateEntry && (manual || approximate) ? (
-            <div className="inline">
-              <label htmlFor="map-picker-lat">{t("map.latitude")}</label>
-              <input
-                id="map-picker-lat"
-                type="number"
-                step="any"
-                min={-90}
-                max={90}
-                disabled={disabled}
-                value={point.lat}
-                onChange={(event) => updateManual("lat", event.target.value)}
-              />
-              <label htmlFor="map-picker-lng">{t("map.longitude")}</label>
-              <input
-                id="map-picker-lng"
-                type="number"
-                step="any"
-                min={-180}
-                max={180}
-                disabled={disabled}
-                value={point.lng}
-                onChange={(event) => updateManual("lng", event.target.value)}
-              />
-            </div>
+            <>
+              <div className="inline">
+                <label htmlFor="map-picker-lat">{t("map.latitude")}</label>
+                <input
+                  id="map-picker-lat"
+                  type="number"
+                  step="any"
+                  min={-90}
+                  max={90}
+                  disabled={disabled}
+                  value={latInput}
+                  onChange={(event) => updateManual("lat", event.target.value)}
+                />
+                <label htmlFor="map-picker-lng">{t("map.longitude")}</label>
+                <input
+                  id="map-picker-lng"
+                  type="number"
+                  step="any"
+                  min={-180}
+                  max={180}
+                  disabled={disabled}
+                  value={lngInput}
+                  onChange={(event) => updateManual("lng", event.target.value)}
+                />
+              </div>
+              {coordError && <p className="error small" role="alert">{coordError}</p>}
+            </>
           ) : null}
         </div>
       )}

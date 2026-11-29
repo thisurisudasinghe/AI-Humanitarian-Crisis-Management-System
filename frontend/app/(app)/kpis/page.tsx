@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
-import { Button, Input, Skeleton, Toast } from "@/components/ui";
+import { Button, Input, Skeleton } from "@/components/ui";
 import { AuthGuard } from "@/components/AuthGuard";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
+import { PortalNotice } from "@/components/safeway/PortalPrimitives";
+import { useToast } from "@/components/ToastProvider";
 import { api, apiBlob } from "@/lib/api";
 import {
   formatDate,
@@ -27,8 +30,6 @@ const kpiRoles: RoleName[] = [
   RoleNames.EmergencyCoordinator,
   RoleNames.PartnerOfficer
 ];
-
-type Notice = { message: string; tone: "error" | "success" } | null;
 
 const guidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -81,6 +82,7 @@ function AreaTable({ rows }: { rows: KpiAreaBreakdown[] }) {
 export default function KpiPage() {
   const { user } = useAuth();
   const t = useT();
+  const toast = useToast();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [crisisEventId, setCrisisEventId] = useState("");
@@ -88,7 +90,7 @@ export default function KpiPage() {
   const [report, setReport] = useState<KpiReportDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [notice, setNotice] = useState<Notice>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const debouncedCrisisEventId = useDebouncedValue(crisisEventId);
   const debouncedAreaId = useDebouncedValue(areaId);
@@ -127,20 +129,41 @@ export default function KpiPage() {
     return params;
   }, [debouncedAreaId, debouncedCrisisEventId, from, to, t]);
 
-  const load = useCallback(async (): Promise<KpiReportDto | null> => {
+  const loadKpis = useCallback(async (): Promise<KpiReportDto | null> => {
+    setLoading(true);
+
     const params = buildParams();
 
     if (!params) {
+      setError(t("kpis.dateRangeRequired"));
+      setLoading(false);
       return null;
     }
 
-    return api<KpiReportDto>(`/api/v1/kpis?${params.toString()}`);
-  }, [buildParams]);
+    try {
+      const value = await api<KpiReportDto>(`/api/v1/kpis?${params.toString()}`);
+      setError(null);
+      return value;
+    } catch (caught) {
+      setError(localizedErrorMessage(caught, t));
+      throw caught;
+    } finally {
+      setLoading(false);
+    }
+  }, [buildParams, t]);
+
+  const refreshKpis = useCallback(async () => {
+    const value = await loadKpis();
+    if (value) {
+      setReport(value);
+    }
+  }, [loadKpis]);
 
   async function handleExport() {
     const params = buildParams();
 
     if (!params) {
+      setError(t("kpis.dateRangeRequired"));
       return;
     }
 
@@ -160,9 +183,9 @@ export default function KpiPage() {
       link.remove();
       URL.revokeObjectURL(url);
 
-      setNotice({ message: t("kpis.downloadSuccess"), tone: "success" });
+      toast.success(t("kpis.downloadSuccess"));
     } catch (caught) {
-      setNotice({ message: localizedErrorMessage(caught, t), tone: "error" });
+      toast.error(localizedErrorMessage(caught, t));
     } finally {
       setExporting(false);
     }
@@ -170,29 +193,21 @@ export default function KpiPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
 
-    void load()
+    void loadKpis()
       .then((value) => {
         if (!cancelled && value) {
           setReport(value);
         }
       })
-      .catch((caught: unknown) => {
-        if (!cancelled) {
-          setNotice({ message: localizedErrorMessage(caught, t), tone: "error" });
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
+      .catch(() => {
+        // The error is already rendered in the retry panel.
       });
 
     return () => {
       cancelled = true;
     };
-  }, [load]);
+  }, [loadKpis]);
 
   const allowed = user ? hasAnyRole(user.roles, kpiRoles) : false;
 
@@ -204,7 +219,7 @@ export default function KpiPage() {
             <h1>{t("kpis.title")}</h1>
             <p>{t("kpis.subtitle")}</p>
           </div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <div className="page-header-actions">
             <Button
               variant="secondary"
               onClick={() => void handleExport()}
@@ -212,9 +227,11 @@ export default function KpiPage() {
             >
               {exporting ? t("kpis.exporting") : t("kpis.exportCsv")}
             </Button>
-            <Button onClick={() => void load().then(setReport).catch((caught: unknown) => setNotice({ message: localizedErrorMessage(caught, t), tone: "error" }))} disabled={loading}>
-              {t("kpis.refresh")}
-            </Button>
+            <RefreshButton
+              onRefresh={refreshKpis}
+              label={t("kpis.refresh")}
+              disabled={loading}
+            />
           </div>
         </header>
 
@@ -253,8 +270,19 @@ export default function KpiPage() {
               </div>
             </section>
 
+            {error ? (
+              <section className="kpi-error-panel">
+                <PortalNotice tone="error">{error}</PortalNotice>
+                <RefreshButton
+                  onRefresh={refreshKpis}
+                  label={t("common.retry")}
+                  disabled={loading}
+                />
+              </section>
+            ) : null}
+
             {report?.isPlaceholder ? (
-              <section className="notice">
+              <section className="notice" role="status" aria-live="polite">
                 {t("kpis.placeholderNotice")}
               </section>
             ) : null}
@@ -474,8 +502,6 @@ export default function KpiPage() {
           </>
         )}
       </div>
-
-      <Toast message={notice?.message ?? null} tone={notice?.tone} onDismiss={() => setNotice(null)} />
     </AuthGuard>
   );
 }

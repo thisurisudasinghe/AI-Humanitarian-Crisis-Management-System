@@ -66,6 +66,27 @@ public class CrisesController : ControllerBase
         }
     }
 
+    [HttpPost("{id:guid}/assign-organisation")]
+    [Authorize(Roles = CasesRoles.CoordinatorOnly)]
+    public async Task<IActionResult> AssignOrganisation(
+        Guid id,
+        [FromBody] AssignOrganisationRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _crises.AssignOrganisationAsync(
+                id,
+                request.OrganisationId,
+                cancellationToken);
+
+            return NoContent();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return CasesProblem.From(ex);
+        }
+    }
     [HttpPost("{id:guid}/areas")]
     [Authorize(Roles = CasesRoles.CoordinatorOnly)]
     public async Task<IActionResult> CreateArea(

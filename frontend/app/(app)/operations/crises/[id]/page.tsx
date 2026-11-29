@@ -5,17 +5,21 @@ import { formatDate as formatDateForLocale, resolveLocale } from "@/lib/i18n/cor
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AuthGuard } from "@/components/AuthGuard";
+import { useToast } from "@/components/ToastProvider";
 import { Icon } from "@/components/safeway/Icon";
 import { EmptyPanel } from "@/components/safeway/EmptyPanel";
 import { useT } from "@/lib/i18n";
 import { StaffRoles } from "@/lib/roles";
 import {
+  assignCrisisOrganisation,
   caseRequestErrorMessage,
   getCrisisSummary,
+  listAssignableOrganisations,
   listAreas,
   listCrises,
   listStaffCaseRequests,
   type AreaRecord,
+  type AssignableOrganisation,
   type CaseRequestListItem,
   type CrisisRecord,
   type CrisisSummaryRecord
@@ -33,6 +37,7 @@ function totalByStatus(summary?: CrisisSummaryRecord): number {
 
 export default function CrisisDetailPage() {
   const t = useT();
+  const toast = useToast();
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
 
@@ -42,6 +47,13 @@ export default function CrisisDetailPage() {
   const [requests, setRequests] = useState<CaseRequestListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [organisations, setOrganisations] = useState<AssignableOrganisation[]>([]);
+  const [selectedOrganisationId, setSelectedOrganisationId] = useState("");
+  const [assignmentOpen, setAssignmentOpen] = useState(false);
+  const [assignmentLoading, setAssignmentLoading] = useState(false);
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [assignmentError, setAssignmentError] = useState("");
+  const [assignmentSuccess, setAssignmentSuccess] = useState("");
 
   useEffect(() => {
     if (!id) {
@@ -78,7 +90,9 @@ export default function CrisisDetailPage() {
         }
       } catch (cause) {
         if (active) {
-          setError(caseRequestErrorMessage(cause, t("operations.crisisDetail.loadError"), t));
+          const message = caseRequestErrorMessage(cause, t("operations.crisisDetail.loadError"), t);
+          setError(message);
+          toast.error(message);
         }
       } finally {
         if (active) setLoading(false);
@@ -90,6 +104,70 @@ export default function CrisisDetailPage() {
     };
   }, [id]);
 
+  async function openAssignment() {
+    setAssignmentOpen(true);
+    setAssignmentError("");
+    setAssignmentSuccess("");
+    setAssignmentLoading(true);
+
+    try {
+      const available = await listAssignableOrganisations();
+      setOrganisations(available);
+      setSelectedOrganisationId(
+        crisis?.assignedOrganisationId ?? available[0]?.id ?? ""
+      );
+    } catch (cause) {
+      const message = caseRequestErrorMessage(
+        cause,
+        t("operations.crisisDetail.assignmentLoadError"),
+        t
+      );
+      setAssignmentError(message);
+      toast.error(message);
+    } finally {
+      setAssignmentLoading(false);
+    }
+  }
+
+  async function handleAssignOrganisation() {
+    if (!id || !selectedOrganisationId || assignmentSaving) return;
+
+    setAssignmentSaving(true);
+    setAssignmentError("");
+    setAssignmentSuccess("");
+
+    try {
+      await assignCrisisOrganisation(id, selectedOrganisationId);
+
+      const selected = organisations.find(
+        (organisation) => organisation.id === selectedOrganisationId
+      );
+
+      setCrisis((current) =>
+        current
+          ? {
+              ...current,
+              assignedOrganisationId: selectedOrganisationId,
+              assignedOrganisationName: selected?.name ?? null
+            }
+          : current
+      );
+
+      setAssignmentSuccess(t("operations.crisisDetail.assignmentSuccess"));
+      toast.success(t("operations.crisisDetail.assignmentSuccess"));
+      setAssignmentOpen(false);
+    } catch (cause) {
+      const message = caseRequestErrorMessage(
+        cause,
+        t("operations.crisisDetail.assignmentSaveError"),
+        t
+      );
+      setAssignmentError(message);
+      toast.error(message);
+    } finally {
+      setAssignmentSaving(false);
+    }
+  }
   const total = useMemo(() => totalByStatus(summary ?? undefined), [summary]);
   const statusEntries = useMemo(
     () => Object.entries(summary?.byStatus ?? {}).filter(([, count]) => count > 0),
@@ -122,8 +200,22 @@ export default function CrisisDetailPage() {
           <button className="btn btn-outline" type="button" disabled>
             {t("operations.crisisDetail.moreActions")}
           </button>
-          <button className="btn btn-primary" type="button" disabled>
-            {t("operations.crisisDetail.assignTeam")}
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={!crisis || assignmentLoading || assignmentSaving}
+            aria-busy={assignmentLoading || assignmentSaving}
+            onClick={() => {
+              if (assignmentOpen) {
+                setAssignmentOpen(false);
+              } else {
+                void openAssignment();
+              }
+            }}
+          >
+            {assignmentLoading
+              ? t("operations.crisisDetail.loadingOrganisations")
+              : t("operations.crisisDetail.assignTeam")}
           </button>
         </div>
       </div>
@@ -134,6 +226,68 @@ export default function CrisisDetailPage() {
         </div>
       ) : null}
 
+      {assignmentSuccess ? (
+        <div role="status" style={{ marginBottom: 16 }}>
+          {assignmentSuccess}
+        </div>
+      ) : null}
+
+      {crisis?.assignedOrganisationName ? (
+        <p style={{ marginBottom: 16 }}>
+          <strong>{t("operations.crisisDetail.assignedResponseTeam")}</strong>{" "}
+          {crisis.assignedOrganisationName}
+        </p>
+      ) : null}
+
+      {assignmentOpen ? (
+        <section className="ops-card" style={{ padding: 20, marginBottom: 16 }}>
+          <h3>{t("operations.crisisDetail.assignTeam")}</h3>
+          <p>{t("operations.crisisDetail.assignmentHint")}</p>
+
+          <label htmlFor="crisis-assigned-organisation">
+            {t("operations.crisisDetail.organisation")}
+          </label>
+
+          <select
+            id="crisis-assigned-organisation"
+            value={selectedOrganisationId}
+            onChange={(event) =>
+              setSelectedOrganisationId(event.target.value)
+            }
+            disabled={assignmentLoading || assignmentSaving}
+            style={{ display: "block", width: "100%", margin: "12px 0" }}
+          >
+            <option value="">{t("operations.crisisDetail.selectOrganisation")}</option>
+            {organisations.map((organisation) => (
+              <option key={organisation.id} value={organisation.id}>
+                {organisation.name}
+              </option>
+            ))}
+          </select>
+
+          {assignmentError ? (
+            <div className="form-error" role="alert">
+              {assignmentError}
+            </div>
+          ) : null}
+
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={
+              assignmentLoading ||
+              assignmentSaving ||
+              !selectedOrganisationId
+            }
+            aria-busy={assignmentSaving}
+            onClick={() => void handleAssignOrganisation()}
+          >
+            {assignmentSaving
+              ? t("operations.crisisDetail.assigningTeam")
+              : t("operations.crisisDetail.confirmAssignment")}
+          </button>
+        </section>
+      ) : null}
       <div className="case-tabs">
         <button className="active" type="button">
           {t("operations.crisisDetail.tabOverview")}
@@ -279,14 +433,17 @@ export default function CrisisDetailPage() {
             </div>
             <div className="response-progress">
               <span>
-                <b>{loading ? "—" : (summary?.openTotal ?? 0)}</b> {t("operations.crisisDetail.openSuffix")}
+                <b>{loading ? "—" : summary ? summary.openTotal : t("common.notAvailable")}</b>{" "}
+                {t("operations.crisisDetail.openSuffix")}
               </span>
               <em>
-                <i
-                  style={{
-                    width: `${total && summary ? Math.round((summary.openTotal / total) * 100) : 0}%`
-                  }}
-                />
+                {summary ? (
+                  <i
+                    style={{
+                      width: `${total ? Math.round((summary.openTotal / total) * 100) : 0}%`
+                    }}
+                  />
+                ) : null}
               </em>
             </div>
             <div className="timeline">

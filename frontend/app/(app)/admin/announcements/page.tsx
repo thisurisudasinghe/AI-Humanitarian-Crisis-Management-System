@@ -14,7 +14,10 @@ import {
   type Column
 } from "@/components/ui";
 import { AuthGuard } from "@/components/AuthGuard";
+import { useToast } from "@/components/ToastProvider";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
 import { formatDate, type CmsPagedResult } from "@/lib/admin";
+import { humanizeRole } from "@/lib/format";
 
 import { useAuth } from "@/lib/auth";
 import { useT } from "@/lib/i18n";
@@ -61,7 +64,7 @@ function audienceSummary(announcement: AnnouncementDto, t: Translator): string {
   }
 
   if (announcement.audience.roles.length > 0) {
-    parts.push(announcement.audience.roles.join(", "));
+    parts.push(announcement.audience.roles.map((role) => humanizeRole(role, t)).join(", "));
   }
 
   if (announcement.audience.userIds.length > 0) {
@@ -82,16 +85,17 @@ function audienceSummary(announcement: AnnouncementDto, t: Translator): string {
 function StatusBadge({ status }: { status: string }) {
   const className =
     status === "Approved"
-      ? "badge--ok"
+      ? "green"
       : status === "Rejected"
-        ? "badge--danger"
-        : "badge--muted";
+        ? "coral"
+        : "muted";
 
   return <span className={`badge ${className}`}>{status}</span>;
 }
 
 export default function AnnouncementsPage() {
   const t = useT();
+  const toast = useToast();
   const { can } = useAuth();
   const canApprove = can(AnnouncementApproverRoles);
   const [page, setPage] = useState(1);
@@ -117,11 +121,13 @@ export default function AnnouncementsPage() {
       setResult(list);
       setPending(queue.items.filter((item) => item.status === "PendingApproval"));
     } catch (error) {
-      setNotice({ message: localizedErrorMessage(error, t), tone: "error" });
+      const message = localizedErrorMessage(error, t);
+      setNotice({ message, tone: "error" });
+      toast.error(message);
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [page, t, toast]);
 
   useEffect(() => {
     void load();
@@ -310,9 +316,11 @@ export default function AnnouncementsPage() {
             <h1>{t("admin.announcements.title")}</h1>
             <p>{t("admin.announcements.subtitle")}</p>
           </div>
-          <Button variant="secondary" onClick={() => void load()} disabled={loading}>
-            {t("admin.announcements.refresh")}
-          </Button>
+          <RefreshButton
+            onRefresh={load}
+            label={t("admin.announcements.refresh")}
+            disabled={loading}
+          />
         </header>
 
         <Toast
@@ -322,13 +330,13 @@ export default function AnnouncementsPage() {
         />
 
         <section className="card">
-          <div style={{ marginBottom: 16 }}>
+          <div className="card-heading">
             <h3>{t("admin.announcements.createTitle")}</h3>
             <p className="metric__label">{t("admin.announcements.createHint")}</p>
           </div>
 
-          <form onSubmit={submitCreate}>
-            <div className="filters">
+          <form className="announcement-form" onSubmit={submitCreate}>
+            <div className="announcement-form__row">
               <Input
                 label={t("admin.announcements.fieldTitle")}
                 value={form.title}
@@ -350,7 +358,7 @@ export default function AnnouncementsPage() {
               </Select>
             </div>
 
-            <label className="field" style={{ marginTop: 16 }}>
+            <label className="field">
               <span className="field__label">{t("admin.announcements.fieldMessage")}</span>
               <textarea
                 className="input"
@@ -361,30 +369,30 @@ export default function AnnouncementsPage() {
               />
             </label>
 
-            <div className="filters">
-              <label className="field">
-                <span className="field__label">{t("admin.announcements.fieldAudienceRoles")}</span>
-                <select
-                  className="input"
-                  multiple
-                  size={6}
-                  value={form.roles}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      roles: Array.from(event.target.selectedOptions, (option) => option.value)
-                    })
-                  }
-                >
-                  {AllRoles.map((role) => (
-                    <option key={role} value={role}>
-                      {role}
-                    </option>
-                  ))}
-                </select>
-                <span className="field__hint">{t("admin.announcements.hintMultiSelectRoles")}</span>
-              </label>
+            <div className="field">
+              <span className="field__label">{t("admin.announcements.fieldAudienceRoles")}</span>
+              <div className="announcement-form__roles" role="group" aria-label={t("admin.announcements.fieldAudienceRoles")}>
+                {AllRoles.map((role) => (
+                  <label className="announcement-form__check" key={role}>
+                    <input
+                      type="checkbox"
+                      checked={form.roles.includes(role)}
+                      onChange={(event) =>
+                        setForm((previous) => ({
+                          ...previous,
+                          roles: event.target.checked
+                            ? AllRoles.filter((item) => item === role || previous.roles.includes(item))
+                            : previous.roles.filter((item) => item !== role)
+                        }))
+                      }
+                    />
+                    <span>{humanizeRole(role, t)}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
 
+            <div className="announcement-form__audience">
               <label className="field">
                 <span className="field__label">{t("admin.announcements.fieldRecipientUserIds")}</span>
                 <textarea
@@ -408,30 +416,30 @@ export default function AnnouncementsPage() {
                 />
                 <span className="field__hint">{t("admin.announcements.hintAreaIds")}</span>
               </label>
+            </div>
 
-              <div>
-                <label className="field">
-                  <span className="field__label">{t("admin.announcements.fieldBroadcast")}</span>
-                  <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <input
-                      type="checkbox"
-                      checked={form.allActiveUsers}
-                      onChange={(event) =>
-                        setForm({ ...form, allActiveUsers: event.target.checked })
-                      }
-                    />
-                    {t("admin.announcements.audienceAllActiveUsers")}
-                  </label>
+            <div className="announcement-form__footer">
+              <div className="field">
+                <span className="field__label">{t("admin.announcements.fieldBroadcast")}</span>
+                <label className="announcement-form__check">
+                  <input
+                    type="checkbox"
+                    checked={form.allActiveUsers}
+                    onChange={(event) =>
+                      setForm({ ...form, allActiveUsers: event.target.checked })
+                    }
+                  />
+                  <span>{t("admin.announcements.audienceAllActiveUsers")}</span>
                 </label>
-                <Input
-                  label={t("admin.announcements.fieldIdempotencyKey")}
-                  placeholder={t("admin.announcements.placeholderIdempotencyKey")}
-                  value={form.idempotencyKey}
-                  onChange={(event) =>
-                    setForm({ ...form, idempotencyKey: event.target.value })
-                  }
-                />
               </div>
+              <Input
+                label={t("admin.announcements.fieldIdempotencyKey")}
+                placeholder={t("admin.announcements.placeholderIdempotencyKey")}
+                value={form.idempotencyKey}
+                onChange={(event) =>
+                  setForm({ ...form, idempotencyKey: event.target.value })
+                }
+              />
             </div>
 
             <div className="actions">
@@ -527,7 +535,7 @@ export default function AnnouncementsPage() {
               rows={result?.items ?? []}
               page={result?.page ?? page}
               pageSize={result?.pageSize ?? pageSize}
-              totalCount={result?.total ?? 0}
+              totalCount={result ? result.total : null}
               onPageChange={setPage}
               emptyMessage={t("admin.announcements.allEmpty")}
             />

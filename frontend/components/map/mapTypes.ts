@@ -2,24 +2,24 @@
 // operations map page so colours, labels and filters cannot drift apart.
 
 export const MAP_MARKER_TYPES = {
-  shelter: { label: "Shelter", color: "#174b78" },
-  "service-centre": { label: "Service centre", color: "#2f7d4f" },
-  resource: { label: "Resource stock", color: "#a35c00" },
+  shelter: { label: "Shelter", color: "#3689C5" },
+  "service-centre": { label: "Service centre", color: "#4375B5" },
+  resource: { label: "Resource stock", color: "#27946D" },
   volunteer: { label: "Verified volunteer", color: "#7c3aed" },
   "volunteer-task": { label: "Volunteer task", color: "#c2410c" },
-  area: { label: "Operational area", color: "#b45309" },
+  area: { label: "Operational area", color: "#C28B24" },
   "search-result": { label: "Search result", color: "#0f766e" },
   "current-location": { label: "Your current location", color: "#1d4ed8" },
   location: { label: "Location", color: "#5b4b8a" },
-  flood: { label: "Flood", color: "#2f6fb0" },
-  landslide: { label: "Landslide", color: "#8a6a4f" },
-  fire: { label: "Fire", color: "#b6433e" },
-  "severe-weather": { label: "Severe weather", color: "#7356a8" },
-  drought: { label: "Drought", color: "#a78b32" },
-  medical: { label: "Medical emergency", color: "#a63a3a" },
-  "other-crisis": { label: "Other crisis", color: "#667085" },
-  "public-shelter": { label: "Public shelter", color: "#2f7d4f" },
-  "aid-centre": { label: "Aid centre", color: "#0f766e" }
+  flood: { label: "Flood", color: "#C84C55" },
+  landslide: { label: "Landslide", color: "#C84C55" },
+  fire: { label: "Fire", color: "#C84C55" },
+  "severe-weather": { label: "Severe weather", color: "#C84C55" },
+  drought: { label: "Drought", color: "#C84C55" },
+  medical: { label: "Medical emergency", color: "#C84C55" },
+  "other-crisis": { label: "Other crisis", color: "#C84C55" },
+  "public-shelter": { label: "Public shelter", color: "#3689C5" },
+  "aid-centre": { label: "Aid centre", color: "#4375B5" }
 } as const;
 
 export type MapMarkerType = keyof typeof MAP_MARKER_TYPES;

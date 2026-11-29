@@ -1,4 +1,4 @@
-using Cms.Application.DTOs;
+﻿using Cms.Application.DTOs;
 using Cms.Application.DTOs.Authentication;
 using Cms.Application.Interfaces;
 using Cms.Domain.Constants;
@@ -26,10 +26,10 @@ public sealed class AuthController : ControllerBase
     /// <summary>Registers a new citizen account and returns access tokens.</summary>
     [HttpPost("register")]
     [AllowAnonymous]
-    [ProducesResponseType(typeof(AuthResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(RegistrationResponseDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<AuthResponseDto>> Register(
+    public async Task<ActionResult<RegistrationResponseDto>> Register(
         [FromBody] RegisterRequestDto request,
         CancellationToken cancellationToken)
     {
@@ -106,6 +106,32 @@ public sealed class AuthController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>Verifies an account's email address using a single-use verification token.</summary>
+    [HttpPost("verify-email")]
+    [AllowAnonymous]
+    [EnableRateLimiting("password-reset")]
+    [ProducesResponseType(typeof(VerifyEmailResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<VerifyEmailResponseDto>> VerifyEmail(
+        [FromBody] VerifyEmailRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _authenticationService.VerifyEmailAsync(request, cancellationToken));
+    }
+
+    /// <summary>Resends an email verification link if the account exists and is unverified.</summary>
+    [HttpPost("resend-verification")]
+    [AllowAnonymous]
+    [EnableRateLimiting("password-reset")]
+    [ProducesResponseType(typeof(ResendVerificationResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ResendVerificationResponseDto>> ResendVerification(
+        [FromBody] ResendVerificationRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _authenticationService.ResendVerificationEmailAsync(request, cancellationToken));
+    }
+
     /// <summary>Smoke check for the EmergencyCoordinator and CaseManager role pair.</summary>
     [HttpGet("role-check")]
     [Authorize(Roles = RoleNames.EmergencyCoordinator + "," + RoleNames.CaseManager)]
@@ -126,3 +152,4 @@ public sealed class AuthController : ControllerBase
         return Ok(await _authenticationService.GetCurrentUserAsync(cancellationToken));
     }
 }
+

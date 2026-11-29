@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiJson } from "@/lib/api";
 import { Icon } from "@/components/safeway/Icon";
+import { PortalState } from "@/components/safeway/PortalPrimitives";
+import { SafeBackLink } from "@/components/safeway/SafeBackLink";
 import { useI18n, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/i18n/core";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
@@ -59,6 +61,7 @@ export default function TrackReportPage() {
 
   async function track(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
+    if (busy) return;
     const trimmed = token.trim();
     if (!trimmed) {
       setError(t("pw.guestTrack.tokenRequired"));
@@ -94,6 +97,7 @@ export default function TrackReportPage() {
     <main className="public-info pw-page">
       <header className="page-hero">
         <div className="page-hero-lines" />
+        <SafeBackLink fallbackHref="/support" />
         <div className="eyebrow">
           <span /> {t("pw.guestTrack.eyebrow")}
         </div>
@@ -131,13 +135,19 @@ export default function TrackReportPage() {
 
           {error ? <p className="pw-form-error" role="alert">{error}</p> : null}
 
-          <button className="btn btn-primary pw-submit" type="submit" disabled={busy || !ready}>
+          <button className="btn btn-primary pw-submit" type="submit" disabled={busy || !ready} aria-busy={busy}>
             {busy ? t("pw.guestTrack.tracking") : t("pw.guestTrack.track")}
             <Icon name="arrow" size={16} />
           </button>
         </form>
 
-        {!result && !error ? (
+        {busy ? (
+          <PortalState kind="loading" title={t("ui.loading")}>
+            {t("pw.guestTrack.formIntro")}
+          </PortalState>
+        ) : null}
+
+        {!busy && !result && !error ? (
           <section className="pw-card pw-card--blue pw-state" aria-labelledby="pw-track-empty">
             <span className="pw-card__icon" aria-hidden="true">
               <Icon name="search" size={22} />

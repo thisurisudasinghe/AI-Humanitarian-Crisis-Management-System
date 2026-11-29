@@ -525,6 +525,7 @@ export default function OperationsPage() {
         <header className="overview-header">
           <div>
             <h1>{t("operations.overview.title")}</h1>
+            {hasAnyRole(user?.roles ?? [], kpiRoles) && <p><Link href="/operations/forecast">View demand forecasting →</Link></p>}
             <p>{t("opsX.overview.subtitle")}</p>
             {kpiReport ? (
               <small>

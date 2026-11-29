@@ -169,3 +169,16 @@ IF NOT EXISTS (
     CREATE INDEX [IX_announcements_status]
         ON [ai].[announcements] ([status]);
 GO
+
+-- Enforce one decision record per AI recommendation.
+-- Required by DecisionRecordConfiguration.IsUnique().
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE [name] = N'UX_decision_records_recommendation_id'
+      AND [object_id] = OBJECT_ID(N'[ai].[decision_records]'))
+BEGIN
+    CREATE UNIQUE NONCLUSTERED INDEX
+        [UX_decision_records_recommendation_id]
+        ON [ai].[decision_records] ([recommendation_id]);
+END;
+GO

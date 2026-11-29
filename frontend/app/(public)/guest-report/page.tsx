@@ -4,6 +4,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/safeway/Icon";
+import { SafeBackLink } from "@/components/safeway/SafeBackLink";
 import { apiJson } from "@/lib/api";
 import { useI18n, useT } from "@/lib/i18n";
 import { formatDate } from "@/lib/i18n/core";
@@ -194,9 +195,9 @@ export default function GuestReportPage() {
 
   if (receipt) {
     return (
-      <main className="public-info pw-page">
-        <header className="page-hero">
-          <div className="page-hero-lines" />
+      <main className="public-info pw-page pw-guest-report">
+        <header className="pw-compact-heading">
+          <SafeBackLink fallbackHref="/support" />
           <div className="eyebrow">
             <span /> {t("pw.guestReport.eyebrow")}
           </div>
@@ -259,9 +260,8 @@ export default function GuestReportPage() {
   }
 
   return (
-    <main className="public-info pw-page">
-      <header className="page-hero">
-        <div className="page-hero-lines" />
+    <main className="public-info pw-page pw-guest-report">
+      <header className="pw-compact-heading">
         <div className="eyebrow">
           <span /> {t("pw.guestReport.eyebrow")}
         </div>
@@ -358,11 +358,12 @@ export default function GuestReportPage() {
           <label className="pw-field">
             <span className="pw-field__label">{t("pw.guestReport.contactLabel")}</span>
             <input
-              type="text"
+              type="tel"
+              inputMode="tel"
               value={contactInfo}
               onChange={(event) => setContactInfo(event.target.value)}
               placeholder={t("pw.guestReport.contactPlaceholder")}
-              autoComplete="off"
+              autoComplete="tel"
             />
             <small>{t("pw.guestReport.contactHint")}</small>
           </label>

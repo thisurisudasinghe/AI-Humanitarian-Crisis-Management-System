@@ -19,7 +19,6 @@ export const emergencySources = {
   police: "https://www.police.lk/",
   ambulance: "https://www.1990.lk/",
   stateHealth: "https://www.statehealth.gov.lk/",
-  tourismEmergency: "https://www.srilanka.travel/emergency-services",
   fireService: "https://www.colombo.mc.gov.lk/fire-services.php",
   disasterManagement: "https://www.dmc.gov.lk/"
 } as const;
@@ -28,7 +27,6 @@ export const emergencySourceList: EmergencySource[] = [
   { id: "police", name: "Sri Lanka Police", url: emergencySources.police },
   { id: "ambulance", name: "1990 Suwa Seriya", url: emergencySources.ambulance },
   { id: "stateHealth", name: "Ministry of Health", url: emergencySources.stateHealth },
-  { id: "tourismEmergency", name: "Sri Lanka Tourism", url: emergencySources.tourismEmergency },
   { id: "fireService", name: "Fire Service Department listing", url: emergencySources.fireService },
   { id: "disasterManagement", name: "Disaster Management Centre", url: emergencySources.disasterManagement }
 ];
@@ -81,7 +79,7 @@ export const emergencyContacts: EmergencyContact[] = [
       emergencyNumber("011 242 2222", "0112422222"),
       emergencyNumber("011 242 2223", "0112422223")
     ],
-    sourceIds: ["tourismEmergency", "fireService"]
+    sourceIds: ["fireService"]
   },
   {
     id: "disaster",

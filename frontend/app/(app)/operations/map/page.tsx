@@ -14,6 +14,8 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api as coreApi } from "@/lib/api";
 import { api, type Paged } from "@/lib/operations-api";
+import { parseFiniteCoordinate, parseValidCoordinatePair } from "@/lib/map-coordinates";
+import { geocodeAddress, loadMapLayers, type MapLayerTask } from "@/lib/operations-map-data";
 import type { MapFocus, MapMarker } from "@/components/map/MapView";
 import type { MapPoint } from "@/components/map/MapPicker";
 import { MAP_MARKER_TYPES, markerLabelKey } from "@/components/map/mapTypes";
@@ -131,17 +133,11 @@ function locationStatusLabel(status: LocationStatus, t: Translator): string {
 }
 
 function finiteNumber(value: unknown): number | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "string" && !value.trim()) return null;
-  const parsed = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  return parseFiniteCoordinate(value);
 }
 
 function validPoint(lat: number | null, lng: number | null): boolean {
-  return (
-    lat !== null && lng !== null &&
-    lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
-  );
+  return parseValidCoordinatePair(lat, lng) !== null;
 }
 
 function buildMarker(
@@ -269,12 +265,12 @@ function OperationsMapContent() {
 
     async function load() {
       setLoading(true);
-      const tasks: Array<{ key: string; run: () => Promise<MapMarker[]> }> = [
+      const tasks: MapLayerTask<MapMarker>[] = [
         {
           key: "shelters",
           run: async () => {
             const rows = await api<ShelterRow[]>("/shelters/public");
-            return rows
+            return (Array.isArray(rows) ? rows : [])
               .map((row) =>
                 buildMarker(
                   row.id,
@@ -447,18 +443,11 @@ function OperationsMapContent() {
         });
       }
 
-      const results = await Promise.allSettled(tasks.map((task) => task.run()));
+      const { items: nextMarkers, errors } = await loadMapLayers(
+        tasks,
+        (reason) => localizedErrorMessage(reason, t)
+      );
       if (!active) return;
-
-      const nextMarkers: MapMarker[] = [];
-      const errors: Record<string, string> = {};
-      results.forEach((result, index) => {
-        if (result.status === "fulfilled") {
-          nextMarkers.push(...result.value);
-        } else {
-          errors[tasks[index].key] = localizedErrorMessage(result.reason, t);
-        }
-      });
 
       setMarkers(nextMarkers);
       setSourceErrors(errors);
@@ -581,36 +570,31 @@ function OperationsMapContent() {
     setSearching(true);
     setSearchError("");
     setActionNotice("");
-    try {
-      const found = await api<{ lat: number | string; lng: number | string } | null>(
-        `/geo/geocode?address=${encodeURIComponent(query)}`
-      );
-      const lat = finiteNumber(found?.lat);
-      const lng = finiteNumber(found?.lng);
-      if (!found || !validPoint(lat, lng)) {
-        setSearchResult(null);
-        setSearchError(t("operations.map.geocodeNotFoundMap"));
-        return;
-      }
+    const outcome = await geocodeAddress(api, query);
+    setSearching(false);
 
-      const result: MapMarker = {
-        id: `search-${Date.now()}`,
-        lat: lat!,
-        lng: lng!,
-        type: "search-result",
-        label: query,
-        description: t("operations.map.geocodedResult")
-      };
-      setSearchResult(result);
-      selectMarker(result);
-    } catch (error) {
+    if (!outcome.ok) {
       setSearchResult(null);
-      setSearchError(t("operations.map.manualStillAvailable", {
-        error: localizedErrorMessage(error, t)
-      }));
-    } finally {
-      setSearching(false);
+      if (outcome.reason === "error") {
+        setSearchError(t("operations.map.manualStillAvailable", {
+          error: localizedErrorMessage(outcome.error, t)
+        }));
+      } else {
+        setSearchError(t("operations.map.geocodeNotFoundMap"));
+      }
+      return;
     }
+
+    const result: MapMarker = {
+      id: `search-${Date.now()}`,
+      lat: outcome.point.lat,
+      lng: outcome.point.lng,
+      type: "search-result",
+      label: query,
+      description: t("operations.map.geocodedResult")
+    };
+    setSearchResult(result);
+    selectMarker(result);
   }
 
   async function openCreateArea() {

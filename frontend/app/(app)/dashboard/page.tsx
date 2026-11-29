@@ -117,7 +117,7 @@ export default function DashboardPage() {
               </div>
 
               <Link
-                className={`btn ${active ? "btn-outline" : "btn-primary"} portal-choice-card__action`}
+                className="btn btn-primary portal-choice-card__action"
                 href={card.href}
               >
                 {active ? t(card.openKey) : t(card.activateKey)}

@@ -312,16 +312,16 @@ export default function UsersPage() {
           <div className="row-actions">
             <Button
               variant="secondary"
-              className="row-action"
+              className="row-action row-action--details"
               onClick={() => openEdit(user)}
               aria-label={t("admin.users.edit")}
               title={t("admin.users.edit")}
             >
-              <Icon name="file" size={15} />
+              <Icon name="eye" size={15} />
             </Button>
             <Button
               variant="secondary"
-              className="row-action"
+              className="row-action row-action--role"
               onClick={() => setRoleTarget({ user, roles: [...user.roles] })}
               aria-label={t("admin.users.editRoles")}
               title={t("admin.users.editRoles")}
@@ -330,7 +330,7 @@ export default function UsersPage() {
             </Button>
             <Button
               variant="secondary"
-              className="row-action"
+              className={`row-action ${user.isActive ? "row-action--deactivate" : "row-action--activate"}`}
               onClick={() => setStatusTarget(user)}
               aria-label={statusLabel}
               title={statusLabel}
@@ -376,7 +376,7 @@ export default function UsersPage() {
               <option value="">{t("admin.users.allRoles")}</option>
               {AllRoles.map((item) => (
                 <option key={item} value={item}>
-                  {item}
+                  {humanizeRole(item, t)}
                 </option>
               ))}
             </Select>
@@ -404,7 +404,7 @@ export default function UsersPage() {
               rows={result?.items ?? []}
               page={result?.page ?? page}
               pageSize={result?.pageSize ?? 20}
-              totalCount={result?.totalCount ?? 0}
+              totalCount={result ? result.totalCount : null}
               onPageChange={setPage}
               emptyMessage={t("admin.users.empty")}
             />
@@ -592,6 +592,7 @@ export default function UsersPage() {
           confirmLabel={statusTarget.isActive
             ? t("admin.users.deactivate")
             : t("admin.users.activate")}
+          busy={saving}
           onConfirm={() => void toggleStatus(statusTarget)}
           onCancel={() => setStatusTarget(null)}
         />

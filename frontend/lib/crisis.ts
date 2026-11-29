@@ -140,6 +140,8 @@ export interface CrisisRecord {
   status: CrisisStatus;
   startedAt: string;
   endedAt?: string | null;
+  assignedOrganisationId?: string | null;
+  assignedOrganisationName?: string | null;
 }
 
 export interface CrisisSummaryRecord {
@@ -373,6 +375,29 @@ export async function loadCaseRequestDetails(
   return Object.fromEntries(entries);
 }
 
+export interface AssignableOrganisation {
+  id: string;
+  name: string;
+  organisationType: string;
+  isActive: boolean;
+}
+
+export function listAssignableOrganisations(): Promise<AssignableOrganisation[]> {
+  return api<Paged<AssignableOrganisation>>(
+    "/api/v1/organisations?isActive=true&page=1&pageSize=100"
+  ).then((result) => result.items);
+}
+
+export async function assignCrisisOrganisation(
+  crisisId: string,
+  organisationId: string
+): Promise<void> {
+  await apiJson<void>(
+    `/api/v1/crises/${encodeURIComponent(crisisId)}/assign-organisation`,
+    "POST",
+    { organisationId }
+  );
+}
 export function listCrises(): Promise<CrisisRecord[]> {
   return api<CrisisRecord[]>("/api/v1/crises");
 }

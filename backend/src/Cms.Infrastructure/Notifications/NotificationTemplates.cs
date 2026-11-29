@@ -19,6 +19,14 @@ public static class NotificationTemplates
     private static readonly Dictionary<(string Key, string Language), (string Subject, string Body)> Defaults =
         new()
         {
+            [("Request.Submitted", "en")] =
+                ("Assistance request received", "Your request {requestId} ({category}, urgency: {urgency}) has been submitted and is awaiting review."),
+            [("Request.Submitted", "si")] =
+                ("ආධාර ඉල්ලීම ලැබුණි", "ඔබගේ {requestId} ඉල්ලීම ({category}, හදිසිභාවය: {urgency}) ඉදිරිපත් කර ඇති අතර සමාලෝචනය සඳහා රැඳී පවතී."),
+            [("Request.Submitted", "ta")] =
+                ("உதவி கோரிக்கை பெறப்பட்டது", "உங்கள் கோரிக்கை {requestId} ({category}, அவசரம்: {urgency}) சமர்ப்பிக்கப்பட்டு மதிப்பாய்விற்காக காத்திருக்கிறது."),
+            [("Request.Submitted", "es")] =
+                ("Solicitud de asistencia recibida", "Su solicitud {requestId} ({category}, urgencia: {urgency}) ha sido enviada y está pendiente de revisión."),
             [("Request.StatusChanged", "en")] =
                 ("Your request status has changed", "Request {requestId} is now {status}."),
             [("Request.StatusChanged", "si")] =
@@ -83,6 +91,14 @@ public static class NotificationTemplates
                 ("அறிவிப்பு புதுப்பிப்பு", "{message}"),
             [("Announcement.Rejected", "es")] =
                 ("Actualización del anuncio", "{message}"),
+            [("StaffAccess.ApplicationSubmitted", "en")] =
+                ("Staff access application received", "Application {reference} for {role} has been received and is awaiting review."),
+            [("StaffAccess.ApplicationSubmitted", "si")] =
+                ("කාර්ය මණ්ඩල ප්‍රවේශ අයදුම්පත ලැබුණි", "{role} සඳහා වූ {reference} අයදුම්පත ලැබී ඇති අතර සමාලෝචනය සඳහා රැඳී පවතී."),
+            [("StaffAccess.ApplicationSubmitted", "ta")] =
+                ("ஊழியர் அணுகல் விண்ணப்பம் பெறப்பட்டது", "{role} க்கான {reference} விண்ணப்பம் பெறப்பட்டு மதிப்பாய்விற்காக காத்திருக்கிறது."),
+            [("StaffAccess.ApplicationSubmitted", "es")] =
+                ("Solicitud de acceso de personal recibida", "La solicitud {reference} para {role} ha sido recibida y está pendiente de revisión."),
             [("StaffAccess.ApplicationApproved", "en")] =
                 ("Staff access approved", "Application {reference} for {role} was approved. Sign in again to see your new workspace access."),
             [("StaffAccess.ApplicationApproved", "si")] =
@@ -129,7 +145,15 @@ public static class NotificationTemplates
                 ? template.Body
                 : DescribeData(data);
 
-        return (Substitute(subject, data), Substitute(body, data));
+        var renderedBody = Substitute(body, data);
+        if (!body.Contains("{link}", StringComparison.OrdinalIgnoreCase) &&
+            data.TryGetValue("link", out var link) &&
+            !string.IsNullOrWhiteSpace(link))
+        {
+            renderedBody = $"{renderedBody}\n\nView details: {link}";
+        }
+
+        return (Substitute(subject, data), renderedBody);
     }
 
     private static string NormaliseLanguage(string? language)

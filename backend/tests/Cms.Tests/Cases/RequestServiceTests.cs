@@ -56,11 +56,15 @@ public class RequestServiceTests
 
         Assert.Equal(1, await context.Set<RequestStatusHistory>().CountAsync());
         Assert.Equal(1, await context.AuditEvents.CountAsync());
-        var outbox = await context.OutboxMessages.SingleAsync();
-        Assert.Equal("Request.Submitted", outbox.Type);
+        var outbox = await context.OutboxMessages.SingleAsync(m => m.Type == "Request.Submitted");
         Assert.Equal(id, outbox.EntityId);
         Assert.Equal($"Request.Submitted:{id}:1", outbox.IdempotencyKey);
         Assert.Contains("requestId", outbox.Payload);
+
+        var notificationOutbox = await context.OutboxMessages.SingleAsync(m => m.Type == "Notification.Send");
+        Assert.Equal(id, notificationOutbox.EntityId);
+        Assert.Equal($"Notification.Send:{id}:0", notificationOutbox.IdempotencyKey);
+        Assert.Contains("Request.Submitted", notificationOutbox.Payload);
 
         var detail = await service.GetDetailAsync(id);
         Assert.NotNull(detail);

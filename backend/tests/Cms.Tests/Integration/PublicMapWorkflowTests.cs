@@ -460,9 +460,11 @@ public sealed class PublicMapWorkflowTests
         var role = await db.Roles.SingleAsync(r => r.Name == RoleNames.EmergencyCoordinator);
         var user = await db.Users.SingleAsync(u => u.EmailHash == emailProtection.HashEmail(email));
         db.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = role.Id });
-        await db.SaveChangesAsync();
+await db.SaveChangesAsync();
 
-        var client = await factory.CreateAuthenticatedClientAsync(email);
-        return (client, email);
+await factory.VerifyTestUserEmailAsync(email);
+
+var client = await factory.CreateAuthenticatedClientAsync(email);
+return (client, email);
     }
 }

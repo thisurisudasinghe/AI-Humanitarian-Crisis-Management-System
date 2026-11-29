@@ -4,13 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
 import {
   Badge,
-  Button,
   ServerTable,
   Skeleton,
   Toast,
   type Column
 } from "@/components/ui";
 import { AuthGuard } from "@/components/AuthGuard";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
 import { api } from "@/lib/api";
 import { formatDate, type PagedResult } from "@/lib/admin";
 import { useT } from "@/lib/i18n";
@@ -32,6 +32,11 @@ export default function FailedNotificationsPage() {
       `/api/v1/admin/notifications/failed?${params.toString()}`
     );
   }, [page]);
+
+  const refresh = useCallback(async () => {
+    const value = await load();
+    setResult(value);
+  }, [load]);
 
   useEffect(() => {
     let cancelled = false;
@@ -100,9 +105,7 @@ export default function FailedNotificationsPage() {
             <h1>{t("admin.notifications.title")}</h1>
             <p>{t("admin.notifications.subtitle")}</p>
           </div>
-          <Button variant="secondary" onClick={() => void load().then(setResult)}>
-            {t("admin.notifications.refresh")}
-          </Button>
+          <RefreshButton onRefresh={refresh} label={t("admin.notifications.refresh")} disabled={loading} />
         </header>
 
         <section className="card">
@@ -114,7 +117,7 @@ export default function FailedNotificationsPage() {
               rows={result?.items ?? []}
               page={result?.page ?? page}
               pageSize={result?.pageSize ?? 20}
-              totalCount={result?.totalCount ?? 0}
+              totalCount={result ? result.totalCount : null}
               onPageChange={setPage}
               emptyMessage={t("admin.notifications.empty")}
             />

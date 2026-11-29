@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useToast } from "@/components/ToastProvider";
 import { CampaignCard } from "@/components/safeway/CampaignCard";
 import { DonorPage } from "@/components/safeway/DonorPage";
 import { Icon } from "@/components/safeway/Icon";
 import { PortalSection, PortalState } from "@/components/safeway/PortalPrimitives";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
 import { backendTimestamp } from "@/lib/donor";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
 import { useT } from "@/lib/i18n";
@@ -16,6 +18,7 @@ type LoadState = "loading" | "ready" | "error";
 
 export default function DonorNeedsPage() {
   const t = useT();
+  const toast = useToast();
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -30,25 +33,35 @@ export default function DonorNeedsPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  useEffect(() => {
-    let active = true;
-    setState("loading");
-    getDonorCampaigns(1, 50, debouncedSearch)
-      .then((result) => {
-        if (!active) return;
+  const loadCampaigns = useCallback(
+    async (isActive?: () => boolean) => {
+      setState("loading");
+      setError(null);
+      try {
+        const result = await getDonorCampaigns(1, 50, debouncedSearch);
+        if (isActive && !isActive()) return;
         setCampaigns(result.items);
         setState("ready");
-        setError(null);
-      })
-      .catch((cause) => {
-        if (!active) return;
+      } catch (cause) {
+        if (isActive && !isActive()) return;
+        const message = localizedErrorMessage(cause, t);
         setState("error");
-        setError(localizedErrorMessage(cause, t));
-      });
+        setError(message);
+        throw cause;
+      }
+    },
+    [debouncedSearch, t]
+  );
+
+  useEffect(() => {
+    let active = true;
+    void loadCampaigns(() => active).catch((cause: unknown) => {
+      toast.error(localizedErrorMessage(cause, t));
+    });
     return () => {
       active = false;
     };
-  }, [debouncedSearch, t]);
+  }, [loadCampaigns, t, toast]);
 
   const visible = useMemo(() => {
     const now = Date.now();
@@ -63,6 +76,14 @@ export default function DonorNeedsPage() {
     });
   }, [campaigns, currency, deadline]);
 
+  const hasFilters = Boolean(search.trim() || currency || deadline !== "all");
+
+  function clearFilters() {
+    setSearch("");
+    setCurrency("");
+    setDeadline("all");
+  }
+
   function support(campaign: CampaignDto) {
     const params = new URLSearchParams({ campaign: campaign.id });
     if (campaign.currency) params.set("currency", campaign.currency.toUpperCase());
@@ -75,9 +96,16 @@ export default function DonorNeedsPage() {
       titleKey="donorX.needs.title"
       descriptionKey="donorX.needs.description"
       action={
-        <Link className="btn btn-outline" href="/donor/donate">
-          {t("donorX.needs.donateGeneral")} <Icon name="arrow" size={15} />
-        </Link>
+        <div className="donor-header-actions">
+          <RefreshButton
+            onRefresh={() => loadCampaigns()}
+            label={t("donorX.shared.refresh")}
+            refreshingLabel={t("common.refreshing")}
+          />
+          <Link className="btn btn-outline" href="/donor/donate">
+            {t("donorX.needs.donateGeneral")} <Icon name="arrow" size={15} />
+          </Link>
+        </div>
       }
     >
       <PortalSection title={t("donorX.needs.title")}>
@@ -129,14 +157,23 @@ export default function DonorNeedsPage() {
             {error}
           </PortalState>
         ) : visible.length === 0 ? (
-          <PortalState
-            kind="empty"
-            title={t("donorX.needs.emptyTitle")}
-            href="/donor/donate"
-            linkLabel={t("donorX.needs.donateGeneral")}
-          >
-            {t("donorX.needs.emptyBody")}
-          </PortalState>
+          hasFilters ? (
+            <PortalState kind="empty" title={t("donorX.needs.filteredEmptyTitle")}>
+              <span>{t("donorX.needs.filteredEmptyBody")}</span>
+              <button className="btn btn-outline" type="button" onClick={clearFilters}>
+                {t("donorX.needs.clearFilters")}
+              </button>
+            </PortalState>
+          ) : (
+            <PortalState
+              kind="empty"
+              title={t("donorX.needs.emptyTitle")}
+              href="/donor/donate"
+              linkLabel={t("donorX.needs.donateGeneral")}
+            >
+              {t("donorX.needs.emptyBody")}
+            </PortalState>
+          )
         ) : (
           <>
             <p className="donor-results-count">

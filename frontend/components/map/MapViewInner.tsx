@@ -4,7 +4,7 @@
 // next/dynamic({ ssr: false }). No business logic and no direct DB access.
 
 import L from "leaflet";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   Circle,
   CircleMarker,
@@ -14,7 +14,10 @@ import {
   TileLayer,
   useMap
 } from "react-leaflet";
+import { Icon } from "@/components/safeway/Icon";
 import { useT } from "@/lib/i18n";
+import { parseValidCoordinatePair } from "@/lib/map-coordinates";
+import { prefersReducedMotion } from "@/lib/motion";
 import { MAP_MARKER_TYPES, markerColor, markerLabelKey } from "./mapTypes";
 import styles from "./MapView.module.css";
 import "./mapMarkers.css";
@@ -61,8 +64,14 @@ export interface MapViewProps {
 
 const DEFAULT_CENTRE: [number, number] = [7.8731, 80.7718];
 
-/** Simple inline glyphs keep disaster markers distinguishable without colour alone. */
+/** Simple inline glyphs keep map markers distinguishable without colour alone. */
 const MARKER_ICON_PATHS: Record<string, string> = {
+  shelter: "m3 11 9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9Z",
+  "service-centre": "M4 21V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v16M17 10h2a2 2 0 0 1 2 2v9M2 21h20M8 7h2M13 7h1M8 11h2M13 11h1M8 15h2M13 15h1",
+  resource: "m21 8-9 5-9-5m9 5v9M4 6l8-4 8 4v12l-8 4-8-4V6Z",
+  area: "m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5",
+  volunteer: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8",
+  "volunteer-task": "M5 4h14v17H5zM9 4V3h6v1M9 10h6M9 14h6M9 18h4",
   flood: "M2 8c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2 2-2 4-2M2 14c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2 2-2 4-2",
   landslide: "m3 19 6-10 4 6 2-3 6 7H3Z",
   fire: "M12 22c4 0 7-2.7 7-6.5 0-4-3.2-6.4-4.8-9.5-.5-1-2-1-2.4 0C11 8.5 9 10 9 13c-1-.5-2-1.6-2-3-2 1.6-2 3.8-2 5.5C5 19.3 8 22 12 22Z",
@@ -70,14 +79,39 @@ const MARKER_ICON_PATHS: Record<string, string> = {
   drought: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l-1.4 1.4",
   medical: "M12 5v14M5 12h14",
   "other-crisis": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-13h.01M11 12h1v5h1",
+  "search-result": "m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
   "public-shelter": "m3 11 9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9Z",
-  "aid-centre": "M12 3v18M3 12h18"
+  "aid-centre": "M12 3v18M3 12h18",
+  "current-location": "M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0ZM9 10a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z",
+  location: "M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0ZM9 10a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z"
+};
+
+/** Existing SAFEWAY icon names keep fallback cards consistent with each category. */
+const MARKER_ICONS: Record<string, string> = {
+  shelter: "home",
+  "public-shelter": "home",
+  "service-centre": "building",
+  "aid-centre": "building",
+  resource: "box",
+  area: "layers",
+  volunteer: "users",
+  "volunteer-task": "clipboard",
+  flood: "droplet",
+  landslide: "layers",
+  fire: "alert",
+  "severe-weather": "info",
+  drought: "info",
+  medical: "medical",
+  "other-crisis": "alert",
+  "search-result": "search",
+  "current-location": "pin",
+  location: "pin"
 };
 
 function markerIcon(type: string | undefined, selected: boolean) {
   const colour = markerColor(type);
   const ring = selected
-    ? "outline:3px solid #facc15;outline-offset:2px;"
+    ? `outline:3px solid ${colour};outline-offset:2px;`
     : "";
   const path = type ? MARKER_ICON_PATHS[type] : undefined;
   const icon = path
@@ -93,7 +127,7 @@ function markerIcon(type: string | undefined, selected: boolean) {
 }
 
 function isPoint(marker: MapMarker): boolean {
-  return Number.isFinite(marker.lat) && Number.isFinite(marker.lng);
+  return parseValidCoordinatePair(marker.lat, marker.lng) !== null;
 }
 
 function MapController({
@@ -114,7 +148,7 @@ function MapController({
     map.flyTo(
       [focus.lat, focus.lng],
       focus.zoom ?? Math.max(map.getZoom(), 13),
-      { duration: 0.8 }
+      { duration: prefersReducedMotion() ? 0 : 0.8 }
     );
   }, [map, focus?.lat, focus?.lng, focus?.zoom, focus?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -149,15 +183,15 @@ export default function MapViewInner({
   showLegend = true
 }: MapViewProps) {
   const t = useT();
+  const [tileError, setTileError] = useState(false);
   const valid = markers.filter(isPoint);
   const regular = valid.filter((marker) => marker.type !== "current-location");
   const centre: [number, number] = valid.length
     ? [valid[0].lat, valid[0].lng]
     : DEFAULT_CENTRE;
   const locationValid =
-    currentLocation &&
-    Number.isFinite(currentLocation.lat) &&
-    Number.isFinite(currentLocation.lng);
+    currentLocation !== null &&
+    parseValidCoordinatePair(currentLocation.lat, currentLocation.lng) !== null;
 
   return (
     <div className="map-view">
@@ -167,6 +201,10 @@ export default function MapViewInner({
             <TileLayer
               attribution="&copy; OpenStreetMap contributors"
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              eventHandlers={{
+                tileerror: () => setTileError(true),
+                tileload: () => setTileError(false),
+              }}
             />
             <MapController focus={focus} fitNonce={fitNonce} markers={valid} />
 
@@ -221,7 +259,7 @@ export default function MapViewInner({
             ))}
           </MapContainer>
 
-          <div className={styles.controls} role="group" aria-label={t("map.controls")}>
+          <div className={`${styles.controls} safeway-map-controls`} role="group" aria-label={t("map.controls")}>
             <button
               type="button"
               onClick={onFitAll}
@@ -243,28 +281,34 @@ export default function MapViewInner({
               {t("map.myLocation")}
             </button>
           </div>
-
-          {showLegend && (
-            <div className={styles.legend} aria-label={t("map.legend")}>
-              <p className={styles.legendTitle}>{t("map.legend")}</p>
-              <ul className={styles.legendList}>
-                {Object.entries(MAP_MARKER_TYPES)
-                  .filter(([key]) => key !== "location")
-                  .map(([key, value]) => (
-                    <li key={key} className={styles.legendItem}>
-                      <span
-                        className={styles.legendSwatch}
-                        style={{ background: value.color }}
-                        aria-hidden="true"
-                      />
-                      <span>{t(markerLabelKey(key))}</span>
-                    </li>
-                  ))}
-              </ul>
-            </div>
-          )}
         </div>
+
+        {showLegend && (
+          <div className={styles.legend} aria-label={t("map.legend")}>
+            <p className={styles.legendTitle}>{t("map.legend")}</p>
+            <ul className={styles.legendList}>
+              {Object.entries(MAP_MARKER_TYPES)
+                .filter(([key]) => key !== "location")
+                .map(([key, value]) => (
+                  <li key={key} className={styles.legendItem}>
+                    <span
+                      className={styles.legendSwatch}
+                      style={{ background: value.color }}
+                      aria-hidden="true"
+                    />
+                    <span>{t(markerLabelKey(key))}</span>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        )}
       </div>
+
+      {tileError && (
+        <p className="muted small" role="status">
+          {t("map.tileError")}
+        </p>
+      )}
 
       {/* Accessible fallback list: always rendered, not hidden behind the tiles. */}
       <section className={`panel map-fallback ${styles.fallback}`} aria-label={t("map.mapList")}>
@@ -272,20 +316,36 @@ export default function MapViewInner({
         {valid.length === 0 ? (
           <p className="muted">{t("map.noFilterLocations")}</p>
         ) : (
-          <ul>
-            {valid.map((marker) => (
-              <li key={`${marker.type ?? "location"}-${marker.id}`}>
-                <button
-                  type="button"
-                  className={`${styles.listButton} ${selectedId === marker.id ? styles.selected : ""}`}
-                  onClick={() => onMarkerSelect?.(marker)}
-                >
-                  <strong>{marker.label ?? marker.name ?? t("map.location")}</strong> — {t(markerLabelKey(marker.type))}
-                  {marker.description ? ` — ${marker.description}` : ""}
-                  <span className="muted"> ({marker.lat.toFixed(4)}, {marker.lng.toFixed(4)})</span>
-                </button>
-              </li>
-            ))}
+          <ul className={styles.list}>
+            {valid.map((marker) => {
+              const isCurrentLocation = marker.type === "current-location";
+              return (
+                <li key={`${marker.type ?? "location"}-${marker.id}`}>
+                  <button
+                    type="button"
+                    className={`${styles.listButton} ${selectedId === marker.id ? styles.selected : ""}`}
+                    style={{ "--marker-color": markerColor(marker.type) } as CSSProperties}
+                    onClick={() => onMarkerSelect?.(marker)}
+                    aria-pressed={selectedId === marker.id}
+                  >
+                    <span className={styles.listIcon} aria-hidden="true">
+                      <Icon name={MARKER_ICONS[marker.type ?? ""] ?? "pin"} size={14} />
+                    </span>
+                    <span className={styles.listCopy}>
+                      <strong>{marker.label ?? marker.name ?? t("map.location")}</strong>
+                      <small>{t(markerLabelKey(marker.type))}</small>
+                      {marker.description ? <span>{marker.description}</span> : null}
+                      {isCurrentLocation && currentLocation?.accuracy != null ? (
+                        <small>{t("map.gpsAccuracy", { accuracy: Math.round(currentLocation.accuracy) })}</small>
+                      ) : null}
+                      <span className="muted">
+                        {marker.lat.toFixed(4)}, {marker.lng.toFixed(4)}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

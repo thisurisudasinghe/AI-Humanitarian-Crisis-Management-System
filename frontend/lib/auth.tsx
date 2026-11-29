@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import {
   createContext,
@@ -32,11 +32,16 @@ interface RegisterInput {
   accountPurpose?: PublicPurpose;
 }
 
+interface RegistrationResponse {
+  message: string;
+  emailVerificationRequired: boolean;
+}
+
 interface AuthContextValue {
   user: CurrentUser | null;
   ready: boolean;
   login: (email: string, password: string) => Promise<CurrentUser>;
-  register: (input: RegisterInput) => Promise<CurrentUser>;
+  register: (input: RegisterInput) => Promise<RegistrationResponse>;
   enroll: (purpose: PublicPurpose) => Promise<CurrentUser>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -108,10 +113,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(
     async (input: RegisterInput) => {
-      const auth = await apiJson<AuthResponse>("/api/v1/auth/register", "POST", input);
-      return completeAuth(auth);
+      return apiJson<RegistrationResponse>("/api/v1/auth/register", "POST", input);
     },
-    [completeAuth]
+    []
   );
 
   const enroll = useCallback(
@@ -169,3 +173,5 @@ export function useAuth(): AuthContextValue {
 
   return context;
 }
+
+

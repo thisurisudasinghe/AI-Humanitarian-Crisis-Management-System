@@ -76,13 +76,15 @@ export default function MyReportsPage() {
         action={
           <div className="citizen-header-actions">
             <button
-              className="btn btn-outline"
+              className="btn btn-outline refresh-button"
               type="button"
               onClick={() => setRefreshToken((value) => value + 1)}
               disabled={loading || refreshing}
               aria-busy={refreshing}
             >
-              <Icon name="clock" size={16} />
+              <span className={`refresh-button__spin ${refreshing ? "is-spinning" : ""}`}>
+                <Icon name="refresh" size={16} />
+              </span>
               {refreshing ? t("citizenX.tracking.refreshing") : t("citizenX.tracking.refresh")}
             </button>
             <Link className="btn btn-primary" href="/report">
@@ -110,8 +112,17 @@ export default function MyReportsPage() {
         <div className="citizen-error-bar" role="alert">
           <Icon name="info" size={18} />
           <span>{error}</span>
-          <button className="btn btn-outline" type="button" onClick={() => setRefreshToken((value) => value + 1)}>
-            {t("citizenX.tracking.refresh")}
+          <button
+            className="btn btn-outline refresh-button"
+            type="button"
+            onClick={() => setRefreshToken((value) => value + 1)}
+            disabled={loading || refreshing}
+            aria-busy={refreshing}
+          >
+            <span className={`refresh-button__spin ${refreshing ? "is-spinning" : ""}`}>
+              <Icon name="refresh" size={16} />
+            </span>
+            {refreshing ? t("citizenX.tracking.refreshing") : t("citizenX.tracking.refresh")}
           </button>
         </div>
       ) : null}

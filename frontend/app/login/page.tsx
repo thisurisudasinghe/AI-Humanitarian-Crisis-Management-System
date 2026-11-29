@@ -8,7 +8,7 @@ import { Icon } from "@/components/safeway/Icon";
 
 import { useAuth } from "@/lib/auth";
 import { useT } from "@/lib/i18n";
-import { homePathForRoles, safeNextPath } from "@/lib/roles";
+import { canOpenPath, homePathForRoles, safeNextPath } from "@/lib/roles";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
 
 function LoginForm() {
@@ -22,25 +22,40 @@ function LoginForm() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
 
   const next = safeNextPath(searchParams.get("next"));
 
+  function destinationFor(roles: readonly string[]): string {
+    // A crafted `next` value must still pass the same role checks as the page.
+    return next && canOpenPath(roles, next) ? next : homePathForRoles(roles);
+  }
+
   useEffect(() => {
     if (ready && user) {
-      router.replace(next ?? homePathForRoles(user.roles));
+      router.replace(destinationFor(user.roles));
     }
-    // `next` is validated against internal paths before it reaches this effect.
+    // `next` is validated as an internal path and checked against user roles.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, user, router, next]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setError(null);
+    const nextErrors: { email?: string; password?: string } = {};
+    if (!email.trim()) nextErrors.email = t("validation.emailRequired");
+    if (!password) nextErrors.password = t("validation.passwordRequired");
+    setFieldErrors(nextErrors);
+    if (nextErrors.email || nextErrors.password) {
+      document.getElementById(nextErrors.email ? "login-email" : "login-password")?.focus();
+      return;
+    }
     setBusy(true);
 
     try {
       const current = await login(email.trim(), password);
-      router.replace(next ?? homePathForRoles(current.roles));
+      router.replace(destinationFor(current.roles));
     } catch (caught) {
       setError(localizedErrorMessage(caught, t));
     } finally {
@@ -84,7 +99,8 @@ function LoginForm() {
           <form onSubmit={onSubmit} noValidate>
             <label>
               <span className="field-label">{t("auth.email")}</span>
-              <input type="email" placeholder={t("auth.emailPlaceholder")} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              <input id="login-email" type="email" placeholder={t("auth.emailPlaceholder")} autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} aria-invalid={fieldErrors.email ? "true" : undefined} aria-describedby={fieldErrors.email ? "login-email-error" : undefined} required />
+              {fieldErrors.email ? <span id="login-email-error" className="field-error" role="alert">{fieldErrors.email}</span> : null}
             </label>
 
             <label>
@@ -92,21 +108,22 @@ function LoginForm() {
                 {t("auth.password")} <Link href="/forgot-password">{t("auth.forgotPassword")}</Link>
               </span>
               <span className="password-field">
-                <input type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+                <input id="login-password" type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} aria-invalid={fieldErrors.password ? "true" : undefined} aria-describedby={fieldErrors.password ? "login-password-error" : undefined} required />
                 <button type="button" className="password-toggle" onClick={() => setShow((value) => !value)} aria-label={show ? t("auth.hidePassword") : t("auth.showPassword")} aria-pressed={show}>
                   <Icon name={show ? "eyeOff" : "eye"} size={18} />
                 </button>
               </span>
+              {fieldErrors.password ? <span id="login-password-error" className="field-error" role="alert">{fieldErrors.password}</span> : null}
             </label>
 
-            <label className="consent">
-              <input type="checkbox" checked readOnly disabled />
+            <p className="login-session-note">
+              <Icon name="shield" size={16} />
               <span>{t("auth.sessionOnly")}</span>
-            </label>
+            </p>
 
             {error ? <div className="form-error" role="alert">{error}</div> : null}
 
-            <button className="btn btn-primary login-submit" type="submit" disabled={busy}>
+            <button className="btn btn-primary login-submit" type="submit" disabled={busy} aria-busy={busy}>
               {busy ? t("auth.signingIn") : t("auth.signInSecurely")} <Icon name="arrow" />
             </button>
           </form>

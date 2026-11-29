@@ -112,11 +112,11 @@ export function PortalNotice({
   tone = "success"
 }: {
   children: ReactNode;
-  tone?: "success" | "error";
+  tone?: "success" | "error" | "info";
 }) {
   return (
     <div className={`portal-notice portal-notice--${tone}`} role={tone === "error" ? "alert" : "status"}>
-      <Icon name={tone === "error" ? "info" : "check"} size={16} />
+      <Icon name={tone === "error" || tone === "info" ? "info" : "check"} size={16} />
       <span>{children}</span>
     </div>
   );

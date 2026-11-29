@@ -165,26 +165,27 @@ export default function FindAssistancePage() {
             ) : null}
           </div>
 
-          {error ? (
+          {loading ? (
+            <PortalState kind="loading" title={t("citizenX.tracking.loadingTitle")}>
+              {t("citizenX.tracking.loadingBody")}
+            </PortalState>
+          ) : error ? (
             <div className="citizen-error-bar" role="alert">
               <Icon name="info" size={18} />
               <span>{error}</span>
               <button
-                className="btn btn-outline"
+                className="btn btn-outline refresh-button"
                 type="button"
                 onClick={() => setRefreshToken((value) => value + 1)}
                 disabled={refreshing}
                 aria-busy={refreshing}
               >
+                <span className={`refresh-button__spin ${refreshing ? "is-spinning" : ""}`}>
+                  <Icon name="refresh" size={16} />
+                </span>
                 {refreshing ? t("citizenX.tracking.refreshing") : t("citizenX.tracking.refresh")}
               </button>
             </div>
-          ) : null}
-
-          {loading ? (
-            <PortalState kind="loading" title={t("citizenX.tracking.loadingTitle")}>
-              {t("citizenX.tracking.loadingBody")}
-            </PortalState>
           ) : visibleCentres.length === 0 ? (
             <PortalState kind="empty" title={t("citizenX.assistance.noResultsTitle")}>
               {t("citizenX.assistance.noResultsBody")}
@@ -256,14 +257,17 @@ export default function FindAssistancePage() {
             <p>{t("pw.assistance.body")}</p>
           </div>
           <div className="pw-card__links pw-card__links--row">
-            <Link className="btn btn-primary" href="/report">
-              {t("pw.assistance.personalRequest")} <Icon name="arrow" size={16} />
+            <Link className="btn btn-primary pw-assistance-choice__primary" href="/report">
+              <Icon name="clipboard" size={22} />
+              <span>{t("pw.assistance.personalRequest")}</span>
             </Link>
-            <Link className="btn btn-outline" href="/emergency-services">
-              {t("nav.emergencyServices")} <Icon name="phone" size={16} />
+            <Link className="btn btn-outline pw-assistance-choice__emergency" href="/emergency-services">
+              <Icon name="phone" size={22} />
+              <span>{t("nav.emergencyServices")}</span>
             </Link>
-            <Link className="btn btn-outline" href="/support">
-              {t("nav.getSupport")} <Icon name="help-circle" size={16} />
+            <Link className="btn btn-outline pw-assistance-choice__support" href="/support">
+              <Icon name="help-circle" size={22} />
+              <span>{t("nav.getSupport")}</span>
             </Link>
           </div>
         </section>

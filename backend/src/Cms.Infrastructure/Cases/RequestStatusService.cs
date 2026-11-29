@@ -136,7 +136,8 @@ public sealed class RequestStatusService :
                 status = to.ToString(),
                 from = from.ToString(),
                 to = to.ToString(),
-                reason
+                reason,
+                link = $"/my-reports/{request.Id}"
             },
             version,
             cancellationToken);

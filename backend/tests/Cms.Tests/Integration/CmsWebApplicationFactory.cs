@@ -1,3 +1,4 @@
+
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -22,8 +23,13 @@ namespace Cms.Tests.Integration;
 public static class TestSecrets
 {
     public const string JwtSecret = "cms-test-jwt-secret-key-with-at-least-thirty-two-bytes";
-    public static readonly string EmailEncryptionKey = Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray());
-    public static readonly string EmailHashKey = Convert.ToBase64String(Enumerable.Repeat((byte)13, 32).ToArray());
+
+    public static readonly string EmailEncryptionKey =
+        Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray());
+
+    public static readonly string EmailHashKey =
+        Convert.ToBase64String(Enumerable.Repeat((byte)13, 32).ToArray());
+
     public const string Password = "Demo1234!";
 }
 
@@ -34,11 +40,14 @@ public static class TestSecrets
 public sealed class CmsWebApplicationFactory : WebApplicationFactory<Program>
 {
     private readonly string _databaseName = $"cms-tests-{Guid.NewGuid()}";
+
     private readonly string _storageRoot = Path.Combine(
         Path.GetTempPath(),
         "cms-test-files",
         Guid.NewGuid().ToString("N"));
+
     private readonly SemaphoreSlim _seedLock = new(1, 1);
+
     private bool _seeded;
 
     public const string AdminEmail = "admin@tests.local";
@@ -47,7 +56,9 @@ public sealed class CmsWebApplicationFactory : WebApplicationFactory<Program>
     public const string CitizenEmail = "citizen@tests.local";
     public const string InactiveEmail = "inactive@tests.local";
 
-    /// <summary>Per-factory upload directory, isolated from the real content root.</summary>
+    /// <summary>
+    /// Per-factory upload directory, isolated from the real content root.
+    /// </summary>
     public string StorageRoot => _storageRoot;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -68,7 +79,8 @@ public sealed class CmsWebApplicationFactory : WebApplicationFactory<Program>
                 ["EmailProtection:HashKey"] = TestSecrets.EmailHashKey,
                 ["FileStorage:RootPath"] = _storageRoot,
                 ["Outbox:ProcessorEnabled"] = "false",
-                ["DemoSeed:Enabled"] = "false"
+                ["DemoSeed:Enabled"] = "false",
+                ["Smtp:Host"] = ""
             });
         });
 
@@ -108,13 +120,20 @@ public sealed class CmsWebApplicationFactory : WebApplicationFactory<Program>
             }
 
             using var scope = Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<CmsDbContext>();
-            var emailProtection = scope.ServiceProvider.GetRequiredService<EmailProtectionService>();
-            var passwordHashing = scope.ServiceProvider.GetRequiredService<PasswordHashingService>();
+
+            var db = scope.ServiceProvider
+                .GetRequiredService<CmsDbContext>();
+
+            var emailProtection = scope.ServiceProvider
+                .GetRequiredService<EmailProtectionService>();
+
+            var passwordHashing = scope.ServiceProvider
+                .GetRequiredService<PasswordHashingService>();
 
             var roles = RoleNames.All
                 .Select(name => new Role { Name = name })
                 .ToList();
+
             db.Roles.AddRange(roles);
 
             var organisation = new Organisation
@@ -123,20 +142,57 @@ public sealed class CmsWebApplicationFactory : WebApplicationFactory<Program>
                 OrganisationType = OrganisationType.Government,
                 IsActive = true
             };
+
             db.Organisations.Add(organisation);
 
-            AddUser(db, emailProtection, passwordHashing, AdminEmail, "System Admin",
-                [RoleNames.SystemAdmin], organisation.Id);
-            AddUser(db, emailProtection, passwordHashing, OfficerEmail, "Field Officer",
-                [RoleNames.PartnerOfficer, RoleNames.CaseManager], organisation.Id);
-            AddUser(db, emailProtection, passwordHashing, CoordinatorEmail, "Test Coordinator",
-                [RoleNames.EmergencyCoordinator], organisation.Id);
-            AddUser(db, emailProtection, passwordHashing, CitizenEmail, "Test Citizen",
-                [RoleNames.Citizen], null);
-            AddUser(db, emailProtection, passwordHashing, InactiveEmail, "Inactive User",
-                [RoleNames.Citizen], null, UserStatus.Inactive);
+            AddUser(
+                db,
+                emailProtection,
+                passwordHashing,
+                AdminEmail,
+                "System Admin",
+                [RoleNames.SystemAdmin],
+                organisation.Id);
+
+            AddUser(
+                db,
+                emailProtection,
+                passwordHashing,
+                OfficerEmail,
+                "Field Officer",
+                [RoleNames.PartnerOfficer, RoleNames.CaseManager],
+                organisation.Id);
+
+            AddUser(
+                db,
+                emailProtection,
+                passwordHashing,
+                CoordinatorEmail,
+                "Test Coordinator",
+                [RoleNames.EmergencyCoordinator],
+                organisation.Id);
+
+            AddUser(
+                db,
+                emailProtection,
+                passwordHashing,
+                CitizenEmail,
+                "Test Citizen",
+                [RoleNames.Citizen],
+                null);
+
+            AddUser(
+                db,
+                emailProtection,
+                passwordHashing,
+                InactiveEmail,
+                "Inactive User",
+                [RoleNames.Citizen],
+                null,
+                UserStatus.Inactive);
 
             await db.SaveChangesAsync();
+
             _seeded = true;
         }
         finally
@@ -145,21 +201,58 @@ public sealed class CmsWebApplicationFactory : WebApplicationFactory<Program>
         }
     }
 
+    /// <summary>
+    /// Marks a newly registered user as email-verified in the isolated
+    /// integration-test database.
+    ///
+    /// This helper is intended only for tests that need an authenticated
+    /// user to exercise functionality unrelated to email verification.
+    ///
+    /// Tests of the email verification process itself should continue
+    /// using the real verification endpoint and verification tokens.
+    /// </summary>
+    public async Task VerifyTestUserEmailAsync(string email)
+    {
+        await EnsureSeededAsync();
+
+        using var scope = Services.CreateScope();
+
+        var db = scope.ServiceProvider
+            .GetRequiredService<CmsDbContext>();
+
+        var emailProtection = scope.ServiceProvider
+            .GetRequiredService<EmailProtectionService>();
+
+        var emailHash = emailProtection.HashEmail(email);
+
+        var user = await db.Users
+            .SingleAsync(u => u.EmailHash == emailHash);
+
+        user.IsEmailVerified = true;
+
+        await db.SaveChangesAsync();
+    }
+
     public async Task<HttpClient> CreateAuthenticatedClientAsync(string email)
     {
         await EnsureSeededAsync();
 
         var client = CreateClient();
-        var response = await client.PostAsJsonAsync("/api/v1/auth/login", new
-        {
-            email,
-            password = TestSecrets.Password
-        });
+
+        var response = await client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new
+            {
+                email,
+                password = TestSecrets.Password
+            });
 
         response.EnsureSuccessStatusCode();
 
-        var auth = await response.Content.ReadFromJsonAsync<AuthResponseDto>()
-            ?? throw new InvalidOperationException("Login response was empty.");
+        var auth = await response.Content
+            .ReadFromJsonAsync<AuthResponseDto>()
+            ?? throw new InvalidOperationException(
+                "Login response was empty.");
 
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", auth.AccessToken);
@@ -172,16 +265,21 @@ public sealed class CmsWebApplicationFactory : WebApplicationFactory<Program>
         await EnsureSeededAsync();
 
         using var client = CreateClient();
-        var response = await client.PostAsJsonAsync("/api/v1/auth/login", new
-        {
-            email,
-            password = TestSecrets.Password
-        });
+
+        var response = await client.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new
+            {
+                email,
+                password = TestSecrets.Password
+            });
 
         response.EnsureSuccessStatusCode();
 
-        return await response.Content.ReadFromJsonAsync<AuthResponseDto>()
-            ?? throw new InvalidOperationException("Login response was empty.");
+        return await response.Content
+            .ReadFromJsonAsync<AuthResponseDto>()
+            ?? throw new InvalidOperationException(
+                "Login response was empty.");
     }
 
     private static void AddUser(
@@ -197,20 +295,38 @@ public sealed class CmsWebApplicationFactory : WebApplicationFactory<Program>
         var user = new User
         {
             FirstName = fullName.Split(' ')[0],
-            LastName = string.Join(' ', fullName.Split(' ').Skip(1)),
+
+            LastName = string.Join(
+                ' ',
+                fullName.Split(' ').Skip(1)),
+
             EmailEncrypted = emailProtection.EncryptEmail(email),
+
             EmailHash = emailProtection.HashEmail(email),
-            PasswordHash = passwordHashing.HashPassword(new User(), TestSecrets.Password),
+
+            PasswordHash = passwordHashing.HashPassword(
+                new User(),
+                TestSecrets.Password),
+
             OrganisationId = organisationId,
+
             Status = status,
+
             IsEmailVerified = true
         };
 
         var names = roleNames.ToArray();
+
         user.UserRoles = db.Roles
             .Local
-            .Where(role => names.Contains(role.Name, StringComparer.Ordinal))
-            .Select(role => new UserRole { RoleId = role.Id, UserId = user.Id })
+            .Where(role => names.Contains(
+                role.Name,
+                StringComparer.Ordinal))
+            .Select(role => new UserRole
+            {
+                RoleId = role.Id,
+                UserId = user.Id
+            })
             .ToList();
 
         db.Users.Add(user);

@@ -19,7 +19,7 @@ export function InfoPageView({ kind }: { kind: InfoKind }) {
   const [eyebrow, title, intro] = content[kind];
 
   return (
-    <main className="public-info">
+    <main className={`public-info public-info--${kind}`}>
       <header className="page-hero">
         <div className="page-hero-lines" />
         <div className="eyebrow">
@@ -166,32 +166,18 @@ function ContactBody() {
 
   return (
     <div className="page-body contact-layout">
+      <div className="contact-section-head">
+        <h2>{t("info.contact.sectionTitle")}</h2>
+        <p>{t("info.contact.sectionIntro")}</p>
+      </div>
       <section className="contact-options" aria-label={t("info.contact.infoTitle")}>
         {publicContact.channels.map((channel) => (
           <article key={channel.id}>
-            <i><Icon name={channel.icon} size={19} /></i>
-            <span>
-              <small>{t("info.contact.detailsKicker")}</small>
-              <h3>{t(channel.labelKey)}</h3>
-              <a className="contact-value-link" href={channel.href}>{channel.displayValue}</a>
-            </span>
+            <i><Icon name={channel.icon} size={24} /></i>
+            <h3>{t(channel.labelKey)}</h3>
+            <a className="contact-value-link" href={channel.href}>{channel.displayValue}</a>
           </article>
         ))}
-      </section>
-
-      <section className="contact-info-card">
-        <div className="section-kicker">{t("info.contact.quickLinksTitle")}</div>
-        <h2>{t("info.contact.infoTitle")}</h2>
-        <p>{t("info.contact.emergencyNotice")}</p>
-        <div className="contact-info-links">
-          <Link className="btn btn-primary" href="/report">
-            <Icon name="alert" size={17} /> {t("nav.reportCrisis")}
-          </Link>
-          <Link className="btn btn-outline" href="/find-assistance">
-            <Icon name="search" size={17} /> {t("nav.findAssistance")}
-          </Link>
-        </div>
-        <p className="contact-info-copy">{t("info.contact.quickLinksCopy")}</p>
       </section>
     </div>
   );

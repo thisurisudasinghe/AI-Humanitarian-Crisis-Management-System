@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useToast } from "@/components/ToastProvider";
 import { DonationCard } from "@/components/safeway/DonationCard";
 import { DonorPage } from "@/components/safeway/DonorPage";
 import { Icon } from "@/components/safeway/Icon";
 import { PortalSection, PortalState } from "@/components/safeway/PortalPrimitives";
+import { RefreshButton } from "@/components/safeway/RefreshButton";
 import { donationStatusLabel, donationSummary } from "@/lib/donor";
 import { localizedErrorMessage } from "@/lib/i18n/errors";
 import { useT } from "@/lib/i18n";
@@ -17,6 +19,7 @@ const STATUS_OPTIONS = ["Received", "Allocated", "Cancelled"] as const;
 
 export default function DonorDonationsPage() {
   const t = useT();
+  const toast = useToast();
   const [search, setSearch] = useState("");
   const [type, setType] = useState("");
   const [status, setStatus] = useState("");
@@ -28,28 +31,38 @@ export default function DonorDonationsPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    setState("loading");
-    setMoreError(null);
-    getDonorDonations(1, 20, { type, status })
-      .then((result) => {
-        if (!active) return;
+  const loadDonations = useCallback(
+    async (isActive?: () => boolean) => {
+      setState("loading");
+      setMoreError(null);
+      setError(null);
+      try {
+        const result = await getDonorDonations(1, 20, { type, status });
+        if (isActive && !isActive()) return;
         setDonations(result.items);
         setTotal(result.totalCount);
         setPage(1);
         setState("ready");
-        setError(null);
-      })
-      .catch((cause) => {
-        if (!active) return;
+      } catch (cause) {
+        if (isActive && !isActive()) return;
+        const message = localizedErrorMessage(cause, t);
         setState("error");
-        setError(localizedErrorMessage(cause, t));
-      });
+        setError(message);
+        throw cause;
+      }
+    },
+    [type, status, t]
+  );
+
+  useEffect(() => {
+    let active = true;
+    void loadDonations(() => active).catch((cause: unknown) => {
+      toast.error(localizedErrorMessage(cause, t));
+    });
     return () => {
       active = false;
     };
-  }, [type, status, t]);
+  }, [loadDonations, t, toast]);
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -62,6 +75,14 @@ export default function DonorDonationsPage() {
     );
   }, [donations, search, t]);
 
+  const hasFilters = Boolean(search.trim() || type || status);
+
+  function clearFilters() {
+    setSearch("");
+    setType("");
+    setStatus("");
+  }
+
   async function loadMore() {
     if (loadingMore) return;
     setLoadingMore(true);
@@ -73,7 +94,9 @@ export default function DonorDonationsPage() {
       setPage(nextPage);
       setTotal(result.totalCount);
     } catch (cause) {
-      setMoreError(localizedErrorMessage(cause, t));
+      const message = localizedErrorMessage(cause, t);
+      setMoreError(message);
+      toast.error(message);
     } finally {
       setLoadingMore(false);
     }
@@ -85,9 +108,16 @@ export default function DonorDonationsPage() {
       titleKey="donorX.donations.title"
       descriptionKey="donorX.donations.description"
       action={
-        <Link className="btn btn-primary" href="/donor/donate">
-          <Icon name="plus" size={16} /> {t("donorX.landing.cardDonateCta")}
-        </Link>
+        <div className="donor-header-actions">
+          <RefreshButton
+            onRefresh={() => loadDonations()}
+            label={t("donorX.shared.refresh")}
+            refreshingLabel={t("common.refreshing")}
+          />
+          <Link className="btn btn-primary" href="/donor/donate">
+            <Icon name="plus" size={16} /> {t("donorX.landing.cardDonateCta")}
+          </Link>
+        </div>
       }
     >
       <PortalSection title={t("donorX.donations.title")}>
@@ -133,14 +163,23 @@ export default function DonorDonationsPage() {
             {error}
           </PortalState>
         ) : visible.length === 0 ? (
-          <PortalState
-            kind="empty"
-            title={t("donorX.donations.emptyTitle")}
-            href="/donor/donate"
-            linkLabel={t("donorX.landing.cardDonateCta")}
-          >
-            {t("donorX.donations.emptyBody")}
-          </PortalState>
+          hasFilters ? (
+            <PortalState kind="empty" title={t("donorX.donations.filteredEmptyTitle")}>
+              <span>{t("donorX.donations.filteredEmptyBody")}</span>
+              <button className="btn btn-outline" type="button" onClick={clearFilters}>
+                {t("donorX.donations.clearFilters")}
+              </button>
+            </PortalState>
+          ) : (
+            <PortalState
+              kind="empty"
+              title={t("donorX.donations.emptyTitle")}
+              href="/donor/donate"
+              linkLabel={t("donorX.landing.cardDonateCta")}
+            >
+              {t("donorX.donations.emptyBody")}
+            </PortalState>
+          )
         ) : (
           <>
             <p className="donor-results-count">
@@ -164,7 +203,7 @@ export default function DonorDonationsPage() {
                 disabled={loadingMore}
                 aria-busy={loadingMore}
               >
-                {loadingMore ? t("donorX.shared.refresh") : t("donorX.donations.loadMore")}
+                {loadingMore ? t("donorX.donations.loadingMore") : t("donorX.donations.loadMore")}
               </button>
             ) : !search.trim() && donations.length > 0 ? (
               <p className="donor-results-count">{t("donorX.donations.allLoaded")}</p>

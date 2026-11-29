@@ -28,6 +28,18 @@ public class OperationsGeoAdapterTests
     }
 
     [Fact]
+    public async Task Geocode_ForbiddenProvider_ReturnsNullWithoutRetryStorm()
+    {
+        var (geo, nominatim, _) = CreateService(
+            _ => new HttpResponseMessage(HttpStatusCode.Forbidden),
+            _ => throw new InvalidOperationException("osrm must not be used"));
+
+        Assert.Null(await geo.GeocodeAsync("Forbidden test location"));
+        Assert.Null(await geo.GeocodeAsync("Forbidden test location"));
+        Assert.Equal(1, nominatim.CallCount);
+    }
+
+    [Fact]
     public async Task Geocode_Success_IsCachedUnderNormalizedAddress()
     {
         var response = "[{\"lat\":\"6.9271\",\"lon\":\"79.8612\",\"display_name\":\"Colombo, Sri Lanka\"}]";
